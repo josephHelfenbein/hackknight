@@ -159,21 +159,37 @@ const createOverlayWindow = () => {
 		focusable: true,
 		hasShadow: false,
 		acceptFirstMouse: true,
+		show: false,
+		backgroundColor: '#00000000',
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.js'),
 			contextIsolation: true,
 			nodeIntegration: false,
+			devTools: true,
 		},
 	});
 
 	overlayWindow.loadFile(path.join(__dirname, 'overlay_ui', 'index.html'));
 	overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+	overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
 	overlayWindow.webContents.on('did-finish-load', () => {
 		overlayWindow.webContents.send('overlay:config', {
 			overlayWsPort: OVERLAY_WS_PORT,
 			frameStreamPort: FRAME_STREAM_PORT,
 		});
+	});
+
+	overlayWindow.once('ready-to-show', () => {
+		if (!overlayWindow) {
+			return;
+		}
+
+		overlayWindow.showInactive();
+	});
+
+	overlayWindow.on('closed', () => {
+		overlayWindow = null;
 	});
 };
 
