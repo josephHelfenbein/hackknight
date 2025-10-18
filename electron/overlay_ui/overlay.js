@@ -1,5 +1,6 @@
 const state = {
 	panelVisible: false,
+	expanded: false,
 	overlaySocket: null,
 	lastVisuals: [],
 	eventCount: 0,
@@ -9,6 +10,8 @@ const state = {
 const elements = {
 	orb: document.getElementById('toggle-orb'),
 	panel: document.getElementById('overlay-panel'),
+	expandBtn: document.getElementById('expand-btn'),
+	settingsSection: document.getElementById('settings-section'),
 	streamStatus: document.getElementById('stream-status'),
 	actionTitle: document.getElementById('action-title'),
 	shortAdvice: document.getElementById('short-advice'),
@@ -26,6 +29,22 @@ const formatConfidence = (value) => `${Math.round((value || 0) * 100)}%`;
 const togglePanel = () => {
 	state.panelVisible = !state.panelVisible;
 	elements.panel.classList.toggle('visible', state.panelVisible);
+};
+
+const toggleExpand = async () => {
+	state.expanded = !state.expanded;
+	elements.panel.classList.toggle('expanded', state.expanded);
+	elements.expandBtn.textContent = state.expanded ? '◱' : '⛶';
+	
+	elements.settingsSection.classList.toggle('visible', state.expanded);
+	
+	if (window.overlayWindow?.toggleFullscreen) {
+		try {
+			await window.overlayWindow.toggleFullscreen(state.expanded);
+		} catch (error) {
+			console.error('[overlay] failed to toggle fullscreen', error);
+		}
+	}
 };
 
 const updateVisualsPreview = (visuals) => {
@@ -142,6 +161,7 @@ const initFrameCaptureSkeleton = async () => {
 
 const init = () => {
 	elements.orb.addEventListener('click', togglePanel);
+	elements.expandBtn.addEventListener('click', toggleExpand);
 	elements.questionForm.addEventListener('submit', handleQuestionSubmit);
 
 	let socketInitialized = false;

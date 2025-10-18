@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld('frameCapture', {
   stop: () => ipcRenderer.invoke('frame-capture:stop'),
 });
 
+contextBridge.exposeInMainWorld('overlayWindow', {
+  toggleFullscreen: (isFullscreen) => ipcRenderer.invoke('overlay:toggle-fullscreen', isFullscreen),
+  setIgnoreMouse: (ignore) => ipcRenderer.send('overlay:set-ignore-mouse', ignore),
+});
+
 contextBridge.exposeInMainWorld('hackKnightConfig', {
   get: () => ({ ...config }),
   subscribe: (callback) => {

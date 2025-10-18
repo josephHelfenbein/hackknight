@@ -145,18 +145,19 @@ const startWebSocketEndpoints = () => {
 
 const createOverlayWindow = () => {
 	const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-	const windowSize = 320;
+	const windowWidth = 560;
+	const windowHeight = 650;
 	overlayWindow = new BrowserWindow({
-		width: windowSize,
-		height: windowSize,
-		x: width - windowSize - 24,
-		y: height - windowSize - 24,
+		width: windowWidth,
+		height: windowHeight,
+		x: width - windowWidth - 24,
+		y: 40, 
 		frame: false,
 		transparent: true,
 		resizable: false,
 		alwaysOnTop: true,
 		skipTaskbar: true,
-		focusable: true,
+		focusable: false,
 		hasShadow: false,
 		acceptFirstMouse: true,
 		show: false,
@@ -201,6 +202,33 @@ const setupFrameCaptureSkeleton = () => {
 
 	ipcMain.handle('frame-capture:stop', async () => {
 		stopFrameTicker();
+		return { ok: true };
+	});
+
+	ipcMain.handle('overlay:toggle-fullscreen', async (_, isFullscreen) => {
+		if (!overlayWindow) {
+			return { ok: false };
+		}
+
+		const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+		
+		if (isFullscreen) {
+			const fsWidth = Math.round(width * 0.75);
+			const fsHeight = Math.round(height * 0.85);
+			const fsX = Math.round((width - fsWidth) / 2);
+			const fsY = Math.round((height - fsHeight) / 2);
+			overlayWindow.setBounds({ x: fsX, y: fsY, width: fsWidth, height: fsHeight });
+		} else {
+			const windowWidth = 560;
+			const windowHeight = 650;
+			overlayWindow.setBounds({
+				x: width - windowWidth - 24,
+				y: 40,
+				width: windowWidth,
+				height: windowHeight,
+			});
+		}
+
 		return { ok: true };
 	});
 };
