@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta http-equiv="X-UA-Compatible" content="IE=edge" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>HackKnight Overlay</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+			}
+
+			body {
+				margin: 0;
+				overflow: hidden;
+				background: transparent;
+			}
+
+			#overlay-root {
+				position: relative;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+			}
+
+			.floating-orb {
+				position: absolute;
+				bottom: 16px;
+				right: 16px;
+				width: 96px;
+				height: 96px;
+				border-radius: 50%;
+				background: rgba(0, 0, 0, 0.6);
+				border: 2px solid rgba(90, 220, 255, 0.8);
+				box-shadow: 0 0 25px rgba(90, 220, 255, 0.4);
+				backdrop-filter: blur(4px);
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				color: white;
+				font-size: 0.9rem;
+				pointer-events: auto;
+				cursor: pointer;
+				transition: transform 180ms ease, box-shadow 180ms ease;
+			}
+
+			.floating-orb:hover {
+				transform: scale(1.05);
+				box-shadow: 0 0 32px rgba(90, 220, 255, 0.6);
+			}
+
+			.overlay-panel {
+				position: absolute;
+				bottom: 128px;
+				right: 16px;
+				width: 260px;
+				padding: 16px;
+				border-radius: 16px;
+				background: rgba(12, 17, 28, 0.82);
+				border: 1px solid rgba(90, 220, 255, 0.35);
+				backdrop-filter: blur(12px);
+				color: #f4f8fb;
+				display: flex;
+				flex-direction: column;
+				gap: 12px;
+				pointer-events: auto;
+				opacity: 0;
+				transform: translateY(8px);
+				transition: opacity 160ms ease, transform 160ms ease;
+			}
+
+			.overlay-panel.visible {
+				opacity: 1;
+				transform: translateY(0);
+			}
+
+			.overlay-heading {
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				font-size: 0.8rem;
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+				color: rgba(180, 220, 255, 0.9);
+			}
+
+			.advice-card {
+				border-radius: 12px;
+				padding: 12px;
+				background: rgba(21, 29, 38, 0.9);
+				border: 1px solid rgba(90, 220, 255, 0.2);
+			}
+
+			.advice-card h2 {
+				margin: 0 0 8px;
+				font-size: 1rem;
+			}
+
+			.advice-card p {
+				margin: 4px 0;
+				font-size: 0.85rem;
+				color: rgba(235, 245, 255, 0.85);
+			}
+
+			.advice-card .confidence {
+				font-size: 0.75rem;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				color: rgba(145, 238, 255, 0.7);
+			}
+
+			form {
+				display: flex;
+				gap: 8px;
+			}
+
+			input[type='text'] {
+				flex: 1;
+				border-radius: 999px;
+				border: 1px solid rgba(90, 220, 255, 0.3);
+				padding: 8px 14px;
+				background: rgba(3, 6, 12, 0.85);
+				color: white;
+				outline: none;
+			}
+
+			input[type='text']:focus {
+				border-color: rgba(90, 220, 255, 0.6);
+			}
+
+			button {
+				border: none;
+				border-radius: 999px;
+				padding: 8px 14px;
+				background: rgba(90, 220, 255, 0.85);
+				color: rgba(6, 12, 18, 0.9);
+				font-weight: 600;
+				cursor: pointer;
+				transition: background 130ms ease;
+			}
+
+			button:hover {
+				background: rgba(110, 230, 255, 0.95);
+			}
+
+			.visuals-preview {
+				border-radius: 12px;
+				padding: 12px;
+				border: 1px dashed rgba(90, 220, 255, 0.3);
+				font-size: 0.75rem;
+				color: rgba(210, 235, 255, 0.65);
+			}
+
+			.status-indicators {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+			}
+
+			.status-pill {
+				padding: 4px 8px;
+				border-radius: 999px;
+				font-size: 0.7rem;
+				background: rgba(34, 51, 64, 0.9);
+				color: rgba(170, 220, 240, 0.8);
+			}
+		</style>
+	</head>
+	<body>
+		<div id="overlay-root">
+			<div class="floating-orb" id="toggle-orb">HK</div>
+			<section class="overlay-panel" id="overlay-panel">
+				<header class="overlay-heading">
+					<span>Agent Pulse</span>
+					<span id="stream-status" class="status-pill">Frames: idle</span>
+				</header>
+
+				<article class="advice-card">
+					<h2 id="action-title">Awaiting signal</h2>
+					<p id="short-advice">Ask a question or let me observe the scene.</p>
+					<p class="confidence" id="confidence">Confidence — 0%</p>
+				</article>
+
+				<div class="status-indicators">
+					<span class="status-pill" id="ticker-pill">Ticker: —</span>
+					<span class="status-pill" id="price-pill">Price: —</span>
+					<span class="status-pill" id="event-pill">Events: 0</span>
+				</div>
+
+				<div class="visuals-preview" id="visuals-preview">
+					Visual annotations will appear here.
+				</div>
+
+				<form id="question-form">
+					<input
+						type="text"
+						id="question-input"
+						placeholder="Ask HackKnight..."
+						autocomplete="off"
+					/>
+					<button type="submit">Send</button>
+				</form>
+			</section>
+		</div>
+
+		<script type="module" src="./overlay.js"></script>
+	</body>
+</html>
