@@ -160,26 +160,34 @@ const initFrameCaptureSkeleton = async () => {
 };
 
 const setupClickThrough = () => {
-	// Track if mouse is over any interactive element
-	const interactiveElements = [elements.orb, elements.panel];
+	// Strategy: Use mousemove to track if we're over interactive elements
+	// Only disable click-through when truly over an interactive element
+	let isOverInteractive = false;
 	
-	interactiveElements.forEach(element => {
-		element.addEventListener('mouseenter', () => {
-			// Disable click-through when hovering interactive elements
-			if (window.overlayWindow?.setIgnoreMouse) {
-				window.overlayWindow.setIgnoreMouse(false);
-			}
-		});
+	const checkMouseOver = (e) => {
+		// Check if mouse is over orb or panel using elementFromPoint
+		const element = document.elementFromPoint(e.clientX, e.clientY);
+		const wasOver = isOverInteractive;
 		
-		element.addEventListener('mouseleave', () => {
-			// Enable click-through when leaving interactive elements
-			if (window.overlayWindow?.setIgnoreMouse) {
-				window.overlayWindow.setIgnoreMouse(true);
-			}
-		});
-	});
+		// Check if we're over the orb or panel (or any of their children)
+		isOverInteractive = !!(
+			element &&
+			(element === elements.orb || 
+			 element === elements.panel ||
+			 elements.orb.contains(element) ||
+			 elements.panel.contains(element))
+		);
+		
+		// Only update if state changed
+		if (wasOver !== isOverInteractive && window.overlayWindow?.setIgnoreMouse) {
+			window.overlayWindow.setIgnoreMouse(!isOverInteractive);
+		}
+	};
 	
-	// Start with click-through enabled (transparent areas should be clickable through)
+	// Track mouse movement at document level
+	document.addEventListener('mousemove', checkMouseOver);
+	
+	// Initially, make the window click-through
 	if (window.overlayWindow?.setIgnoreMouse) {
 		window.overlayWindow.setIgnoreMouse(true);
 	}
