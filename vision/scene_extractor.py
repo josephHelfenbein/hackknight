@@ -1,1 +1,0 @@
-# OpenCV + OCR -> exposes /scene/latest (Flask or FastAPI)

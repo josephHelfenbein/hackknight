@@ -1,0 +1,135 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hackknight.josephhelfenbein.com/schemas/trading_event_schema.json",
+  "title": "Trading Vision Event",
+  "description": "Canonical schema emitted by the TradingView ingestion tool for the LangGraph agent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_type", "timestamp"],
+  "properties": {
+    "event_type": {
+      "const": "dom_state_change",
+      "description": "Logical class for all translated TradingView events."
+    },
+    "timestamp": {
+      "$ref": "#/definitions/timestamp"
+    },
+    "trading_data": {
+      "$ref": "#/definitions/trading_data"
+    },
+    "interactions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/interaction_entry"
+      }
+    },
+    "modal_text": {
+      "$ref": "#/definitions/modal_text"
+    }
+  },
+  "anyOf": [
+    {"required": ["trading_data"]},
+    {"required": ["interactions"]},
+    {"required": ["modal_text"]}
+  ],
+  "definitions": {
+    "timestamp": {
+      "type": "number",
+      "description": "Unix epoch timestamp in milliseconds."
+    },
+    "interaction_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "hover_ms",
+        "clicked",
+        "hovering"
+      ],
+      "properties": {
+        "target": {
+          "type": "string",
+          "enum": ["buy_button", "sell_button", "panel"],
+          "description": "Interaction target identifier."
+        },
+        "hover_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Milliseconds hovered over the target."
+        },
+        "clicked": {
+          "type": "boolean",
+          "description": "True when the target was clicked."
+        },
+        "hovering": {
+          "type": "boolean",
+          "description": "True when the cursor is currently hovering the target."
+        }
+      }
+    },
+    "modal_text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "timestamp"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Modal body text captured from TradingView."
+        },
+        "timestamp": {
+          "$ref": "#/definitions/timestamp"
+        }
+      }
+    },
+    "trading_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticker", "price", "volume", "platform"],
+      "description": "Core market context extracted from TradingView overlays.",
+      "properties": {
+        "ticker": {
+          "$ref": "#/definitions/trading_ticker"
+        },
+        "price": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Latest traded price parsed from the overlay."
+        },
+        "price_last_update": {
+          "type": ["number", "null"],
+          "description": "Unix ms timestamp when the price last changed."
+        },
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Volume figure parsed from the overlay (reused from price payload)."
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["tradingview"],
+          "description": "Source platform for the event."
+        }
+      }
+    },
+    "trading_ticker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["symbol", "company", "last_update"],
+      "properties": {
+        "symbol": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Z]{1,5}$",
+          "description": "Ticker symbol stripped to alphanumeric exchange code."
+        },
+        "company": {
+          "type": ["string", "null"],
+          "description": "Human readable instrument name captured from the overlay."
+        },
+        "last_update": {
+          "type": ["number", "null"],
+          "description": "Unix ms timestamp of the last ticker change."
+        }
+      }
+    }
+  }
+}

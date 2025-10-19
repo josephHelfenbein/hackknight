@@ -1,1 +1,0 @@
- # receives frames or pulls from local capture socket
