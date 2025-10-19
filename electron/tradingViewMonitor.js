@@ -2,6 +2,7 @@ class TradingViewMonitor {
 	constructor() {
 		this.selectors = {
 			ticker: '.title-l31H9iuA.accessible-l31H9iuA',
+			symbol: '.title-ZJX9Rmzv', 
 			price: '.buttonText-hw_3o_pb',
 			buyButton: '.buyButton-hw_3o_pb',
 			sellButton: '.sellButton-hw_3o_pb',
@@ -9,7 +10,7 @@ class TradingViewMonitor {
 		};
 
 		this.state = {
-			ticker: { symbol: null, lastUpdate: 0 },
+			ticker: { symbol: null, company: null, lastUpdate: 0 },
 			price: { value: null, lastUpdate: 0 },
 			buyButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
 			sellButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
@@ -24,21 +25,33 @@ class TradingViewMonitor {
 		this.maxHoverHistory = 50; // Keep last 50 hovers
 	}
 
-	// Extract ticker symbol
+	// Extract ticker symbol and company name
 	extractTicker() {
-		const element = document.querySelector(this.selectors.ticker);
-		if (!element) return null;
+		// Get actual symbol (e.g., "AAPL", "BTCUSD")
+		const symbolElement = document.querySelector(this.selectors.symbol);
+		const symbol = symbolElement?.textContent?.trim() || null;
+		
+		// Get company name (e.g., "Apple Inc")
+		const companyElement = document.querySelector(this.selectors.ticker);
+		const company = companyElement?.textContent?.trim() || null;
 
-		const symbol = element.textContent?.trim();
+		// Check if symbol changed (use symbol as primary identifier)
 		if (symbol && symbol !== this.state.ticker.symbol) {
 			// RESET all interaction state when ticker changes!
 			this.resetInteractionState();
 			
 			this.state.ticker.symbol = symbol;
+			this.state.ticker.company = company;
 			this.state.ticker.lastUpdate = Date.now();
-			return { changed: true, symbol };
+			return { changed: true, symbol, company };
 		}
-		return { changed: false, symbol };
+		
+		// Update company name if it changed but symbol is the same
+		if (company !== this.state.ticker.company) {
+			this.state.ticker.company = company;
+		}
+		
+		return { changed: false, symbol, company };
 	}
 
 	// Reset all interaction state (called on ticker change)
@@ -318,6 +331,7 @@ class TradingViewMonitor {
 			timestamp: Date.now(),
 			ticker: {
 				symbol: this.state.ticker.symbol,
+				company: this.state.ticker.company,
 				last_update: this.state.ticker.lastUpdate
 			},
 			price: {
