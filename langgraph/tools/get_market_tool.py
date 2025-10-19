@@ -24,8 +24,9 @@ except ImportError:
     INDICATORS_AVAILABLE = False
     print("Warning: indicators module not available. Indicators will be simulated.")
 
-# 1-second cache to avoid excessive API calls
-market_cache = TTLCache(maxsize=100, ttl=1)
+# 30-second cache - stocks change fast during trading hours
+# This balances freshness with API rate limits
+market_cache = TTLCache(maxsize=100, ttl=30)
 
 # Mock mode flag (set via environment variable)
 MOCK_MODE = os.getenv("MOCK_MODE", "false").lower() == "true"

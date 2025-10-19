@@ -20,11 +20,11 @@ class TradingViewMonitor {
 		this.state = {
 			ticker: { symbol: null, company: null, lastUpdate: 0 },
 			price: { value: null, lastUpdate: 0 },
-			buyButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
-			sellButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			buyButton: { hoverStart: null, clicked: false, clickTime: 0 },
+			sellButton: { hoverStart: null, clicked: false, clickTime: 0 },
 			// Final confirmation button tracking
-			confirmBuyButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
-			confirmSellButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			confirmBuyButton: { hoverStart: null, clicked: false, clickTime: 0 },
+			confirmSellButton: { hoverStart: null, clicked: false, clickTime: 0 },
 			// Trade toast appearance tracking
 			tradeToast: {
 				appeared: false,
@@ -32,7 +32,7 @@ class TradingViewMonitor {
 				text: null
 			},
 			// Chart canvas interaction
-			chartCanvas: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			chartCanvas: { hoverStart: null, clicked: false, clickTime: 0 },
 			lastTrade: null, // 'buy', 'sell', or null
 			tradeConfirmedTime: 0,
 			currentHover: null // Track currently hovered element
@@ -82,35 +82,30 @@ class TradingViewMonitor {
 		
 		this.state.buyButton = {
 			hoverStart: null,
-			totalHoverMs: 0,
 			clicked: false,
 			clickTime: 0
 		};
 		
 		this.state.sellButton = {
 			hoverStart: null,
-			totalHoverMs: 0,
 			clicked: false,
 			clickTime: 0
 		};
 		
 		this.state.confirmBuyButton = {
 			hoverStart: null,
-			totalHoverMs: 0,
 			clicked: false,
 			clickTime: 0
 		};
 		
 		this.state.confirmSellButton = {
 			hoverStart: null,
-			totalHoverMs: 0,
 			clicked: false,
 			clickTime: 0
 		};
 		
 		this.state.chartCanvas = {
 			hoverStart: null,
-			totalHoverMs: 0,
 			clicked: false,
 			clickTime: 0
 		};
@@ -180,10 +175,8 @@ class TradingViewMonitor {
 
 			buyButton.addEventListener('mouseleave', () => {
 				if (this.state.buyButton.hoverStart) {
-					const duration = Date.now() - this.state.buyButton.hoverStart;
-					this.state.buyButton.totalHoverMs += duration;
+					// Just reset hover start (don't accumulate)
 					this.state.buyButton.hoverStart = null;
-					this.onInteractionUpdate('buy_hover', duration);
 				}
 			});
 
@@ -211,12 +204,23 @@ class TradingViewMonitor {
 
 			sellButton.addEventListener('mouseleave', () => {
 				if (this.state.sellButton.hoverStart) {
-					const duration = Date.now() - this.state.sellButton.hoverStart;
-					this.state.sellButton.totalHoverMs += duration;
+					// Just reset hover start (don't accumulate)
 					this.state.sellButton.hoverStart = null;
-					this.onInteractionUpdate('sell_hover', duration);
 				}
 			});
+		}
+		
+		// Reset all hovers when window loses focus (user switches apps)
+		window.addEventListener('blur', () => {
+			console.log('[TradingView Monitor] Window lost focus - resetting all hovers');
+			this.state.buyButton.hoverStart = null;
+			this.state.sellButton.hoverStart = null;
+			this.state.confirmBuyButton.hoverStart = null;
+			this.state.confirmSellButton.hoverStart = null;
+			this.state.chartCanvas.hoverStart = null;
+		});
+		
+		if (false) {  // Placeholder to maintain structure
 
 			// Click tracking with auto-expire after 10 seconds
 			sellButton.addEventListener('click', () => {
@@ -549,17 +553,35 @@ class TradingViewMonitor {
 	getStateSnapshot() {
 		const now = Date.now();
 		
-		// Calculate real-time hover times (include current hover if active)
-		const buyHoverMs = this.state.buyButton.totalHoverMs + 
-			(this.state.buyButton.hoverStart ? now - this.state.buyButton.hoverStart : 0);
-		const sellHoverMs = this.state.sellButton.totalHoverMs + 
-			(this.state.sellButton.hoverStart ? now - this.state.sellButton.hoverStart : 0);
-		const confirmBuyHoverMs = this.state.confirmBuyButton.totalHoverMs + 
-			(this.state.confirmBuyButton.hoverStart ? now - this.state.confirmBuyButton.hoverStart : 0);
-		const confirmSellHoverMs = this.state.confirmSellButton.totalHoverMs + 
-			(this.state.confirmSellButton.hoverStart ? now - this.state.confirmSellButton.hoverStart : 0);
-		const canvasHoverMs = this.state.chartCanvas.totalHoverMs + 
-			(this.state.chartCanvas.hoverStart ? now - this.state.chartCanvas.hoverStart : 0);
+		// Calculate CURRENT hover times only (don't accumulate)
+		const buyHoverMs = this.state.buyButton.hoverStart 
+			? now - this.state.buyButton.hoverStart 
+			: 0;
+		const sellHoverMs = this.state.sellButton.hoverStart 
+			? now - this.state.sellButton.hoverStart 
+			: 0;
+		const confirmBuyHoverMs = this.state.confirmBuyButton.hoverStart 
+			? now - this.state.confirmBuyButton.hoverStart 
+			: 0;
+		const confirmSellHoverMs = this.state.confirmSellButton.hoverStart 
+			? now - this.state.confirmSellButton.hoverStart 
+			: 0;
+		const canvasHoverMs = this.state.chartCanvas.hoverStart 
+			? now - this.state.chartCanvas.hoverStart 
+			: 0;
+		
+		// Click flags only true for 1 second after click
+		// (Joe's middleware filters duplicates, so 1s is enough)
+		const buyClicked = this.state.buyButton.clicked && 
+			(now - this.state.buyButton.clickTime < 1000);
+		const sellClicked = this.state.sellButton.clicked && 
+			(now - this.state.sellButton.clickTime < 1000);
+		const confirmBuyClicked = this.state.confirmBuyButton.clicked && 
+			(now - this.state.confirmBuyButton.clickTime < 1000);
+		const confirmSellClicked = this.state.confirmSellButton.clicked && 
+			(now - this.state.confirmSellButton.clickTime < 1000);
+		const canvasClicked = this.state.chartCanvas.clicked && 
+			(now - this.state.chartCanvas.clickTime < 1000);
 		
 		return {
 			type: 'trading_state',
@@ -577,22 +599,22 @@ class TradingViewMonitor {
 				// Initial buy/sell buttons
 				buy_button_hover_ms: buyHoverMs,
 				sell_button_hover_ms: sellHoverMs,
-				buy_button_clicked: this.state.buyButton.clicked,
-				sell_button_clicked: this.state.sellButton.clicked,
+				buy_button_clicked: buyClicked,
+				sell_button_clicked: sellClicked,
 				currently_hovering_buy: this.state.buyButton.hoverStart !== null,
 				currently_hovering_sell: this.state.sellButton.hoverStart !== null,
 				
 				// Final confirmation buttons (appear after initial buy/sell click)
 				confirm_buy_button_hover_ms: confirmBuyHoverMs,
 				confirm_sell_button_hover_ms: confirmSellHoverMs,
-				confirm_buy_button_clicked: this.state.confirmBuyButton.clicked,
-				confirm_sell_button_clicked: this.state.confirmSellButton.clicked,
+				confirm_buy_button_clicked: confirmBuyClicked,
+				confirm_sell_button_clicked: confirmSellClicked,
 				currently_hovering_confirm_buy: this.state.confirmBuyButton.hoverStart !== null,
 				currently_hovering_confirm_sell: this.state.confirmSellButton.hoverStart !== null,
 				
 				// Chart canvas interaction
 				chart_canvas_hover_ms: canvasHoverMs,
-				chart_canvas_clicked: this.state.chartCanvas.clicked,
+				chart_canvas_clicked: canvasClicked,
 				currently_hovering_chart: this.state.chartCanvas.hoverStart !== null,
 				
 				// Trade toast appearance (final confirmation that trade executed)

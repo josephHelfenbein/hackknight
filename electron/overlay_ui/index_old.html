@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta http-equiv="X-UA-Compatible" content="IE=edge" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Rezon - AI Trading Companion</title>
+		<style>
+					:root {
+						color-scheme: dark;
+						font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+					}
+
+					html,
+					body {
+						margin: 0;
+						padding: 0;
+						width: 100%;
+						height: 100%;
+						overflow: hidden;
+						background: transparent;
+					}
+
+					#overlay-root {
+						position: relative;
+						width: 100%;
+						height: 100%;
+						pointer-events: none;
+					}
+
+					.floating-orb {
+				position: absolute;
+				top: 16px;
+				right: 16px;
+				width: 96px;
+				height: 96px;
+				border-radius: 50%;
+				background: rgba(0, 0, 0, 0.6);
+				border: 2px solid rgba(90, 220, 255, 0.8);
+				box-shadow: 0 0 25px rgba(90, 220, 255, 0.4);
+				backdrop-filter: blur(4px);
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				color: white;
+				font-size: 0.9rem;
+				pointer-events: auto;
+				cursor: pointer;
+				transition: transform 180ms ease, box-shadow 180ms ease;
+			}
+
+			.floating-orb:hover {
+				transform: scale(1.05);
+				box-shadow: 0 0 32px rgba(90, 220, 255, 0.6);
+			}
+
+			.overlay-panel {
+				position: absolute;
+				top: 128px;
+				right: 16px;
+				width: 480px;
+				min-height: 420px;
+				padding: 22px;
+				border-radius: 16px;
+				background: rgba(12, 17, 28, 0.9);
+				border: 1px solid rgba(90, 220, 255, 0.35);
+				backdrop-filter: blur(12px);
+				color: #f4f8fb;
+				display: flex;
+				flex-direction: column;
+				gap: 1.5vh;
+				pointer-events: none;
+				opacity: 0;
+				transform: translateY(-8px);
+				transition: all 220ms ease;
+			}
+
+			.overlay-panel.visible {
+				opacity: 1;
+				transform: translateY(0);
+				pointer-events: auto;
+			}
+
+			.overlay-panel.expanded {
+				position: fixed;
+				top: 0;
+				left: 0;
+				right: 0;
+				bottom: 0;
+				width: 100%;
+				height: 100%;
+				max-height: 100%;
+				max-width: 100%;
+				border-radius: 12px;
+				overflow-y: auto;
+				padding: 3vh 4vw;
+				box-sizing: border-box;
+			}
+
+			.panel-controls {
+				display: flex;
+				gap: 0.8vw;
+				justify-content: flex-end;
+				align-items: center;
+			}
+
+			.icon-btn {
+				background: rgba(90, 220, 255, 0.15);
+				border: 1px solid rgba(90, 220, 255, 0.3);
+				border-radius: 6px;
+				padding: 0.6vh 1vw;
+				color: rgba(180, 220, 255, 0.9);
+				cursor: pointer;
+				font-size: clamp(0.7rem, 0.75rem, 0.85rem);
+				transition: all 140ms ease;
+			}
+
+			.icon-btn:hover {
+				background: rgba(90, 220, 255, 0.25);
+				border-color: rgba(90, 220, 255, 0.5);
+			}
+
+			.settings-section {
+				display: none;
+				border-top: 1px solid rgba(90, 220, 255, 0.2);
+				padding-top: 2vh;
+				margin-top: 1.5vh;
+			}
+
+			.settings-section.visible {
+				display: block;
+			}
+
+			.settings-item {
+				display: flex;
+				align-items: center;
+				gap: 1vw;
+				padding: 1vh 0;
+				font-size: clamp(0.85rem, 0.9rem, 1rem);
+			}
+
+			.settings-item input[type="checkbox"] {
+				width: clamp(16px, 18px, 20px);
+				height: clamp(16px, 18px, 20px);
+				cursor: pointer;
+			}
+
+			.settings-item label {
+				cursor: pointer;
+				flex: 1;
+			}
+
+
+
+			.overlay-heading {
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				font-size: clamp(0.85rem, 0.9rem, 1rem);
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+				color: rgba(180, 220, 255, 0.9);
+				margin-bottom: 0.5vh;
+			}
+
+			.advice-card {
+				border-radius: 12px;
+				padding: 1.5vh 1.5vw;
+				background: rgba(21, 29, 38, 0.9);
+				border: 1px solid rgba(90, 220, 255, 0.2);
+			}
+
+			.advice-card h2 {
+				margin: 0 0 1vh;
+				font-size: clamp(1rem, 1.15rem, 1.3rem);
+			}
+
+			.advice-card p {
+				margin: 0.5vh 0;
+				font-size: clamp(0.85rem, 0.95rem, 1.05rem);
+				line-height: 1.5;
+				color: rgba(235, 245, 255, 0.85);
+			}
+
+			.advice-card .confidence {
+				font-size: clamp(0.75rem, 0.8rem, 0.9rem);
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				color: rgba(145, 238, 255, 0.7);
+			}
+
+			form {
+				display: flex;
+				gap: 0.8vw;
+			}
+
+			input[type='text'] {
+				flex: 1;
+				border-radius: 999px;
+				border: 1px solid rgba(90, 220, 255, 0.3);
+				padding: 1.2vh 1.5vw;
+				background: rgba(3, 6, 12, 0.85);
+				color: white;
+				font-size: clamp(0.85rem, 0.95rem, 1.05rem);
+				outline: none;
+			}
+
+			input[type='text']:focus {
+				border-color: rgba(90, 220, 255, 0.6);
+			}
+
+			button {
+				border: none;
+				border-radius: 999px;
+				padding: 1.2vh 1.8vw;
+				background: rgba(90, 220, 255, 0.85);
+				color: rgba(6, 12, 18, 0.9);
+				font-weight: 600;
+				font-size: clamp(0.85rem, 0.9rem, 1rem);
+				cursor: pointer;
+				transition: background 130ms ease;
+			}
+
+			button:hover {
+				background: rgba(110, 230, 255, 0.95);
+			}
+
+			.visuals-preview {
+				border-radius: 12px;
+				padding: 1.5vh 1.5vw;
+				border: 1px dashed rgba(90, 220, 255, 0.3);
+				font-size: clamp(0.8rem, 0.85rem, 0.95rem);
+				line-height: 1.6;
+				color: rgba(210, 235, 255, 0.65);
+				min-height: 60px;
+			}
+
+			.status-indicators {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.8vw;
+			}
+
+			.status-pill {
+				padding: 0.6vh 1.2vw;
+				border-radius: 999px;
+				font-size: clamp(0.75rem, 0.8rem, 0.9rem);
+				background: rgba(34, 51, 64, 0.9);
+				color: rgba(170, 220, 240, 0.8);
+			}
+		</style>
+	</head>
+	<body>
+		<div id="overlay-root">
+			<div class="floating-orb" id="toggle-orb">
+				<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+					<circle cx="24" cy="24" r="20" stroke="rgba(90, 220, 255, 0.8)" stroke-width="2" fill="none"/>
+					<path d="M24 14 L24 34 M14 24 L34 24" stroke="rgba(90, 220, 255, 0.8)" stroke-width="2" stroke-linecap="round"/>
+					<circle cx="24" cy="24" r="3" fill="rgba(90, 220, 255, 0.8)"/>
+				</svg>
+			</div>
+			<section class="overlay-panel" id="overlay-panel">
+				<header class="overlay-heading">
+					<span>🎯 Rezon</span>
+					<div class="panel-controls">
+						<button class="icon-btn" id="expand-btn" title="Toggle Fullscreen">⛶</button>
+						<span id="stream-status" class="status-pill">Frames: idle</span>
+					</div>
+				</header>
+
+				<article class="advice-card">
+					<h2 id="action-title">Awaiting signal</h2>
+					<p id="short-advice">Ask a question or let me observe the scene.</p>
+					<p class="confidence" id="confidence">Confidence — 0%</p>
+				</article>
+
+				<div class="status-indicators">
+					<span class="status-pill" id="ticker-pill">Ticker: —</span>
+					<span class="status-pill" id="price-pill">Price: —</span>
+					<span class="status-pill" id="event-pill">Events: 0</span>
+				</div>
+
+				<div class="visuals-preview" id="visuals-preview">
+					Visual annotations will appear here.
+				</div>
+
+				<form id="question-form">
+					<input
+						type="text"
+						id="question-input"
+						placeholder="Ask Rezon..."
+						autocomplete="off"
+					/>
+					<button type="submit">Send</button>
+				</form>
+
+				<div class="settings-section" id="settings-section">
+					<h3 style="margin: 0 0 12px; font-size: 1rem; color: rgba(180, 220, 255, 0.9);">Feature Settings</h3>
+					<div class="settings-item">
+						<input type="checkbox" id="feature-websearch" checked />
+						<label for="feature-websearch">Web Search Tool</label>
+					</div>
+					<div class="settings-item">
+						<input type="checkbox" id="feature-market" checked />
+						<label for="feature-market">Market Data Feed</label>
+					</div>
+					<div class="settings-item">
+						<input type="checkbox" id="feature-vision" checked />
+						<label for="feature-vision">Screen Vision Analysis</label>
+					</div>
+					<div class="settings-item">
+						<input type="checkbox" id="feature-events" checked />
+						<label for="feature-events">Event Trigger Engine</label>
+					</div>
+					<div class="settings-item">
+						<input type="checkbox" id="feature-logging" checked />
+						<label for="feature-logging">Event Logging</label>
+					</div>
+				</div>
+			</section>
+		</div>
+
+		<script type="module" src="./overlay.js"></script>
+	</body>
+</html>

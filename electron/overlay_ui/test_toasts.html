@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>Toast System Test</title>
+	<style>
+		body {
+			margin: 0;
+			padding: 20px;
+			background: #1a1a2e;
+			color: white;
+			font-family: 'Segoe UI', sans-serif;
+		}
+		button {
+			margin: 10px;
+			padding: 12px 24px;
+			border: none;
+			border-radius: 8px;
+			background: rgba(90, 220, 255, 0.85);
+			color: #000;
+			font-weight: 600;
+			cursor: pointer;
+		}
+		button:hover {
+			background: rgba(110, 230, 255, 0.95);
+		}
+
+		/* Toast Styles */
+		#toast-container {
+			position: fixed;
+			top: 20px;
+			right: 20px;
+			z-index: 10000;
+			display: flex;
+			flex-direction: column;
+			gap: 12px;
+		}
+
+		.toast {
+			min-width: 320px;
+			max-width: 400px;
+			padding: 16px 20px;
+			border-radius: 12px;
+			background: rgba(12, 17, 28, 0.95);
+			border: 1px solid rgba(90, 220, 255, 0.35);
+			backdrop-filter: blur(12px);
+			box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+			display: flex;
+			align-items: flex-start;
+			gap: 12px;
+			animation: slideIn 0.3s ease;
+		}
+
+		.toast.hiding {
+			animation: slideOut 0.3s ease;
+		}
+
+		@keyframes slideIn {
+			from { opacity: 0; transform: translateX(100%); }
+			to { opacity: 1; transform: translateX(0); }
+		}
+
+		@keyframes slideOut {
+			from { opacity: 1; transform: translateX(0); }
+			to { opacity: 0; transform: translateX(100%); }
+		}
+
+		.toast-icon { font-size: 24px; flex-shrink: 0; }
+		.toast-content { flex: 1; }
+		.toast-title { font-size: 13px; font-weight: 600; color: rgba(180, 220, 255, 0.9); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+		.toast-message { font-size: 15px; line-height: 1.4; color: rgba(235, 245, 255, 0.9); white-space: pre-line; }
+		.toast-confidence { font-size: 12px; margin-top: 6px; color: rgba(90, 220, 255, 0.6); }
+
+		.toast-close {
+			background: none;
+			border: none;
+			color: rgba(180, 220, 255, 0.7);
+			font-size: 20px;
+			cursor: pointer;
+			padding: 0;
+			width: 24px;
+			height: 24px;
+		}
+
+		.toast.info { border-left: 4px solid rgba(90, 220, 255, 0.9); }
+		.toast.warning { border-left: 4px solid rgba(255, 204, 0, 0.9); }
+		.toast.critical { border-left: 4px solid rgba(255, 69, 58, 0.9); }
+		.toast.guidance { border-left: 4px solid rgba(175, 82, 222, 0.9); }
+		.toast.success { border-left: 4px solid rgba(76, 217, 100, 0.9); }
+	</style>
+</head>
+<body>
+	<h1>🧪 Toast System Test</h1>
+	<p>Click buttons to test different toast types:</p>
+	
+	<button onclick="testInfo()">💡 Info Toast</button>
+	<button onclick="testWarning()">⚠️ Warning Toast</button>
+	<button onclick="testCritical()">🛑 Critical Toast</button>
+	<button onclick="testGuidance()">💭 Guidance Toast</button>
+	<button onclick="testSuccess()">✅ Success Toast</button>
+	<button onclick="testWithConfidence()">📊 With Confidence</button>
+	<button onclick="testLongMessage()">📝 Long Message</button>
+
+	<!-- Include the same toast container and styles from index.html -->
+	<div id="toast-container" style="position: fixed; top: 20px; right: 20px; z-index: 10000; display: flex; flex-direction: column; gap: 12px;"></div>
+
+	<script>
+		// Initialize toast manager
+		class ToastManager {
+			constructor() {
+				this.container = document.getElementById('toast-container');
+				this.toasts = [];
+			}
+
+			show(message, type = 'info', duration = 3000, confidence = null) {
+				const toast = document.createElement('div');
+				toast.className = `toast ${type}`;
+				
+				const icon = this.getIcon(type);
+				const title = this.getTitle(type);
+				
+				toast.innerHTML = `
+					<div class="toast-icon">${icon}</div>
+					<div class="toast-content">
+						<div class="toast-title">${title}</div>
+						<div class="toast-message">${message}</div>
+						${confidence ? `<div class="toast-confidence">Confidence: ${Math.round(confidence * 100)}%</div>` : ''}
+					</div>
+					<button class="toast-close">✕</button>
+				`;
+
+				this.container.appendChild(toast);
+				this.toasts.push(toast);
+
+				toast.querySelector('.toast-close').addEventListener('click', () => {
+					this.remove(toast);
+				});
+
+				if (duration > 0) {
+					setTimeout(() => this.remove(toast), duration);
+				}
+
+				return toast;
+			}
+
+			remove(toast) {
+				toast.classList.add('hiding');
+				setTimeout(() => {
+					if (toast.parentNode) {
+						toast.parentNode.removeChild(toast);
+					}
+					this.toasts = this.toasts.filter(t => t !== toast);
+				}, 300);
+			}
+
+			getIcon(type) {
+				const icons = {
+					info: '💡',
+					warning: '⚠️',
+					critical: '🛑',
+					success: '✅',
+					guidance: '💭'
+				};
+				return icons[type] || '💡';
+			}
+
+			getTitle(type) {
+				const titles = {
+					info: 'Info',
+					warning: 'Warning',
+					critical: 'Critical',
+					success: 'Success',
+					guidance: 'Guidance'
+				};
+				return titles[type] || 'Info';
+			}
+		}
+
+		const toastManager = new ToastManager();
+
+		function testInfo() {
+			toastManager.show('AAPL is trading at $252.29', 'info', 5000);
+		}
+
+		function testWarning() {
+			toastManager.show('You\'re hovering over the sell button - are you sure?', 'warning', 5000);
+		}
+
+		function testCritical() {
+			toastManager.show('🛑 STOP - Take a 30-second break. Rapid clicking detected.', 'critical', 5000);
+		}
+
+		function testGuidance() {
+			toastManager.show('Consider your exit strategy on AAPL. RSI is overbought.', 'guidance', 5000);
+		}
+
+		function testSuccess() {
+			toastManager.show('Session started - Rezon is watching', 'success', 5000);
+		}
+
+		function testWithConfidence() {
+			toastManager.show('TSLA showing strong momentum. Entry point identified.', 'guidance', 5000, 0.87);
+		}
+
+		function testLongMessage() {
+			const message = `📊 Session Summary
+
+⏱️ Duration: 15 min
+📈 Events: 23
+
+💡 Insights:
+• You followed your rules well today
+• Consider setting stop losses earlier
+• Good discipline on AAPL trade`;
+			toastManager.show(message, 'success', 15000);
+		}
+	</script>
+</body>
+</html>

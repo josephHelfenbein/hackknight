@@ -25,11 +25,17 @@ TRADINGVIEW_WS_URL = "ws://localhost:9312/tradingview"
 RECONNECT_DELAY_SECONDS = 2.0
 MAX_BACKOFF_SECONDS = 30.0
 TRADING_STATE_EVENT_TYPE = "trading_state"
+HOVER_INTENT_THRESHOLD_MS = 1200  # Minimum hover duration to trigger notification
+HOVER_COOLDOWN_MS = 5000  # Cooldown between hover notifications per target
 
 logger = logging.getLogger("langgraph.tools.get_user_actions")
 
 _listener_task: Optional[asyncio.Task[None]] = None
 _connection_lock: Optional[asyncio.Lock] = None
+
+# Debouncing state to prevent spam
+_last_event_hash: Optional[str] = None
+_last_hover_notification: Dict[str, int] = {}  # target -> timestamp
 
 
 class TradingStateTickerDict(TypedDict, total=False):
@@ -238,6 +244,8 @@ def _decode_trading_state_event(message: str) -> Optional[TradingStateEvent]:
 
 
 def _transform_trading_state_event(event: TradingStateEvent) -> Optional[TradingVisionEvent]:
+    global _last_event_hash, _last_hover_notification
+    
     trading_data = _build_trading_data(event["ticker"], event["price"], event["timestamp"])
     interactions, modal_text, hover_trigger, click_trigger, modal_trigger = _parse_interactions(
         event.get("interaction", {}), event["timestamp"]
@@ -248,6 +256,38 @@ def _transform_trading_state_event(event: TradingStateEvent) -> Optional[Trading
 
     if not should_invoke:
         return None
+
+    # Debounce hover events - only send if:
+    # 1. It's a click (always send)
+    # 2. It's a modal (always send)
+    # 3. It's a hover but hasn't been sent in last HOVER_COOLDOWN_MS
+    if hover_trigger and not click_trigger and not modal_trigger:
+        current_time = event["timestamp"]
+        
+        # Check each interaction target
+        for interaction in interactions:
+            target = interaction["target"]
+            last_sent = _last_hover_notification.get(target, 0)
+            
+            # Only send if cooldown expired since last hover notification for this target
+            # This prevents spam when hovering continuously
+            if current_time - last_sent < HOVER_COOLDOWN_MS:
+                return None  # Skip this hover event
+            
+            # Update last sent time
+            _last_hover_notification[target] = current_time
+    
+    # Reset cooldown when target changes (user moved away)
+    # Clear hover states for targets that are no longer being hovered
+    if interactions:
+        current_targets = {interaction["target"] for interaction in interactions if interaction["hovering"]}
+        # Remove cooldown entries for targets no longer being hovered
+        targets_to_remove = [target for target in _last_hover_notification.keys() 
+                            if target not in current_targets]
+        for target in targets_to_remove:
+            # Only remove if not recently notified (keep cooldown active)
+            if event["timestamp"] - _last_hover_notification[target] > HOVER_COOLDOWN_MS:
+                del _last_hover_notification[target]
 
     context: TradingVisionEvent = {
         "event_type": "dom_state_change",
@@ -271,9 +311,11 @@ def _build_trading_data(
     price: TradingStatePriceDict,
     event_timestamp: int,
 ) -> Optional[TradingDataOutput]:
-    ticker_update = _coerce_int(ticker.get("last_update"))
-    if ticker_update is None or ticker_update != event_timestamp:
-        return None
+    # ALWAYS include trading data if we have a symbol
+    # Don't require ticker_update == event_timestamp
+    symbol = _clean_symbol(ticker.get("symbol"))
+    if not symbol:
+        return None  # No ticker symbol, can't build trading data
 
     price_value = _parse_float(price.get("value"))
     if price_value is None:
@@ -282,9 +324,9 @@ def _build_trading_data(
 
     price_value = max(price_value, 0.0)
 
+    ticker_update = _coerce_int(ticker.get("last_update"))
     price_last_update = _coerce_int(price.get("last_update"))
 
-    symbol = _clean_symbol(ticker.get("symbol"))
     company_raw = ticker.get("company")
     company = company_raw.strip() if isinstance(company_raw, str) and company_raw.strip() else None
 
@@ -345,7 +387,7 @@ def _parse_interactions(
             }
         )
 
-        if hover_ms >= 1000 and hovering:
+        if hover_ms >= 1200 and hovering:
             hover_trigger = True
         if clicked:
             click_trigger = True

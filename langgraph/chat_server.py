@@ -1,0 +1,183 @@
+"""
+Chat Server for Ask Rezon functionality and background LLM analysis
+"""
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from typing import List, Dict, Any, Optional
+import asyncio
+import json
+from langgraph.graph import agent, llm
+from langgraph.user_preferences import get_user_preferences
+
+app = FastAPI()
+
+class ChatMessage(BaseModel):
+    sender: str
+    content: str
+    timestamp: int
+
+class AskRezonRequest(BaseModel):
+    question: str
+    trading_preferences: str
+    chat_history: List[ChatMessage]
+    timestamp: int
+
+class BackgroundAnalysisRequest(BaseModel):
+    ticker: str
+    market_data: Optional[Dict[str, Any]] = None
+    sentiment_data: Optional[Dict[str, Any]] = None
+    trading_preferences: str
+    background_analysis: bool = True
+    timestamp: int
+
+@app.post("/ask-rezon")
+async def ask_rezon(request: AskRezonRequest):
+    """Handle direct questions to Rezon using LLM"""
+    try:
+        # Build context for LLM
+        context = {
+            "question": request.question,
+            "trading_preferences": request.trading_preferences,
+            "chat_history": [msg.dict() for msg in request.chat_history],
+            "timestamp": request.timestamp,
+            "context_classification": "chat_query",
+            "use_mocks": False
+        }
+        
+        # Get user preferences
+        user_prefs = get_user_preferences()
+        
+        # Force LLM usage for chat queries
+        from langgraph.nodes.message_generator import generate_contextual_message_node
+        from langgraph.prompts import CHAT_PROMPT
+        
+        if llm is None:
+            return {
+                "answer": "I'm sorry, but the LLM service is not available right now. Please check that Ollama is running.",
+                "confidence": 0.0
+            }
+        
+        # Use chat-specific prompt
+        chat_prompt = f"""You are Rezon, an AI trading companion. The user is asking you a direct question.
+
+User's Trading Preferences: {request.trading_preferences}
+
+Recent Chat History:
+{json.dumps([msg.dict() for msg in request.chat_history[-5:]], indent=2)}
+
+User's Question: {request.question}
+
+Provide a helpful, personalized response based on their trading preferences and question. Be conversational but informative. If they ask about specific stocks, provide analysis. If they ask for advice, consider their stated preferences and risk tolerance.
+
+Respond in plain text (not JSON) with a helpful answer:"""
+
+        try:
+            response = llm.invoke(chat_prompt)
+            
+            # Clean up response
+            answer = response.strip()
+            
+            # Remove any JSON formatting if LLM added it
+            if answer.startswith('{') and answer.endswith('}'):
+                try:
+                    parsed = json.loads(answer)
+                    answer = parsed.get('answer', answer)
+                except:
+                    pass
+            
+            return {
+                "answer": answer,
+                "confidence": 0.8,
+                "timestamp": request.timestamp
+            }
+            
+        except Exception as e:
+            print(f"LLM Error: {e}")
+            return {
+                "answer": "I encountered an issue processing your question. Please try rephrasing it or check if the LLM service is running.",
+                "confidence": 0.0
+            }
+            
+    except Exception as e:
+        print(f"Ask Rezon Error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/background-analysis")
+async def background_analysis(request: BackgroundAnalysisRequest):
+    """Generate background LLM analysis for ticker switches"""
+    try:
+        # Skip if no LLM available
+        if llm is None:
+            return {"analysis": None}
+        
+        # Build analysis context
+        market_info = ""
+        if request.market_data:
+            price = request.market_data.get('last', 0)
+            change = request.market_data.get('change_pct', 0)
+            market_info = f"Price: ${price:.2f} ({change:+.1f}%)"
+        
+        sentiment_info = ""
+        if request.sentiment_data and request.sentiment_data.get('sentiment'):
+            sentiment = request.sentiment_data['sentiment']
+            signal = sentiment.get('trading_signal', 'neutral')
+            sentiment_info = f"News sentiment: {signal}"
+        
+        # Create background analysis prompt
+        analysis_prompt = f"""You are Rezon, analyzing {request.ticker} in the background for the user's chat history.
+
+User's Trading Preferences: {request.trading_preferences}
+
+Current Data:
+- Ticker: {request.ticker}
+- {market_info}
+- {sentiment_info}
+
+Provide a brief (1-2 sentences) background analysis of this ticker that would be useful for the user's chat history. Focus on what's notable about the current price action, sentiment, or how it relates to their trading preferences.
+
+Keep it concise and informative. This will be added to their chat history automatically.
+
+Response:"""
+
+        try:
+            response = llm.invoke(analysis_prompt)
+            analysis = response.strip()
+            
+            # Clean up response
+            if analysis.startswith('{') and analysis.endswith('}'):
+                try:
+                    parsed = json.loads(analysis)
+                    analysis = parsed.get('analysis', analysis)
+                except:
+                    pass
+            
+            return {
+                "analysis": analysis,
+                "ticker": request.ticker,
+                "timestamp": request.timestamp
+            }
+            
+        except Exception as e:
+            print(f"Background LLM Error: {e}")
+            return {"analysis": None}
+            
+    except Exception as e:
+        print(f"Background Analysis Error: {e}")
+        return {"analysis": None}
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint"""
+    return {
+        "status": "healthy",
+        "llm_available": llm is not None,
+        "timestamp": int(asyncio.get_event_loop().time() * 1000)
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    print("🚀 Starting Rezon Chat Server...")
+    print("   Chat endpoint: http://localhost:8000/ask-rezon")
+    print("   Background analysis: http://localhost:8000/background-analysis")
+    print("   Health check: http://localhost:8000/health")
+    uvicorn.run(app, host="0.0.0.0", port=8000)

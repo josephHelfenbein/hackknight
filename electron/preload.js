@@ -41,4 +41,7 @@ contextBridge.exposeInMainWorld('hackKnightConfig', {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   sendTradingViewEvent: (event) => ipcRenderer.send('tradingview:event', event),
+  updatePreferences: (preferences) => ipcRenderer.invoke('preferences:update', preferences),
+  setIgnoreMouseEvents: (ignore, options) => ipcRenderer.send('set-ignore-mouse-events', ignore, options),
+  getDesktopSources: (options) => ipcRenderer.invoke('desktop-capturer:get-sources', options),
 });

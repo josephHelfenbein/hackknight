@@ -1,4 +1,4 @@
-const { app, BrowserWindow, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, desktopCapturer } = require('electron');
 const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
 const ChromeCDPConnector = require('./chromeCDP');
@@ -71,10 +71,10 @@ const startWebSocketEndpoints = () => {
 	const tradingViewServer = new WebSocketServer({ port: TRADINGVIEW_PORT, path: '/tradingview' });
 	tradingViewServer.on('connection', (socket) => {
 		console.log('[WS] TradingView client connected');
-		
+
 		// Add client to CDP connector for event relay
 		chromeCDP.addClient(socket);
-		
+
 		// Send hello message
 		socket.send(JSON.stringify({
 			type: 'hello',
@@ -96,18 +96,26 @@ const startWebSocketEndpoints = () => {
 	// Overlay command server
 	const overlayServer = new WebSocketServer({ port: OVERLAY_WS_PORT, path: '/overlay' });
 	overlayServer.on('connection', (socket) => {
+		console.log('[Overlay WS] Client connected');
 		overlayClients.add(socket);
+		
+		// Send welcome message
 		socket.send(
 			JSON.stringify({
-				overlay_command: makeStubOverlayCommand(),
+				type: 'connected',
+				message: 'Connected to Rezon overlay server',
 				timestamp: Date.now(),
-				source: 'overlay_stub',
 			}),
 		);
 
 		socket.on('message', (raw) => {
 			try {
 				const parsed = JSON.parse(raw.toString());
+				console.log('[Overlay WS] Received:', parsed);
+				
+				// Broadcast to all other clients
+				broadcast(overlayClients, parsed);
+				
 				if (parsed?.type === 'user_question') {
 					// TODO: route question to LangGraph bridge.
 				}
@@ -117,15 +125,18 @@ const startWebSocketEndpoints = () => {
 		});
 
 		socket.on('close', () => {
+			console.log('[Overlay WS] Client disconnected');
 			overlayClients.delete(socket);
 		});
 
-		socket.on('error', () => {
+		socket.on('error', (error) => {
+			console.error('[Overlay WS] Error:', error);
 			overlayClients.delete(socket);
 		});
 	});
 
-	startOverlayPulse();
+	// Don't start stub pulse - we're getting real data from Python
+	// startOverlayPulse();
 };
 
 const createOverlayWindow = () => {
@@ -136,7 +147,7 @@ const createOverlayWindow = () => {
 		width: windowWidth,
 		height: windowHeight,
 		x: width - windowWidth - 24,
-		y: 40, 
+		y: 40,
 		frame: false,
 		transparent: true,
 		resizable: false,
@@ -174,6 +185,12 @@ const createOverlayWindow = () => {
 		overlayWindow.showInactive();
 	});
 
+	// Handle mouse events dynamically based on what's under cursor
+	overlayWindow.webContents.on('did-finish-load', () => {
+		// Initially ignore all mouse events
+		overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+	});
+
 	overlayWindow.on('closed', () => {
 		overlayWindow = null;
 	});
@@ -184,17 +201,17 @@ const connectToChrome = async (retryCount = 0, maxRetries = 3) => {
 	console.log('\n🔍 Looking for Chrome with remote debugging enabled...');
 	console.log(`   Port: ${CHROME_DEBUG_PORT}`);
 	console.log(`   Attempt: ${retryCount + 1}/${maxRetries + 1}`);
-	
+
 	// Check if Chrome is available
 	const isAvailable = await ChromeCDPConnector.checkChromeDebugger(CHROME_DEBUG_PORT);
-	
+
 	if (!isAvailable) {
 		if (retryCount < maxRetries) {
 			console.log(`\n⏳ Chrome not ready yet, retrying in 2 seconds...`);
 			await new Promise(resolve => setTimeout(resolve, 2000));
 			return connectToChrome(retryCount + 1, maxRetries);
 		}
-		
+
 		console.error('\n❌ Chrome debugging not available after multiple attempts!');
 		console.error('\n📝 To enable Chrome remote debugging:');
 		console.error('   1. Close ALL Chrome windows');
@@ -222,7 +239,7 @@ const connectToChrome = async (retryCount = 0, maxRetries = 3) => {
 		// Inject monitoring script
 		console.log('\n💉 Injecting TradingView monitoring script...');
 		const injected = await chromeCDP.injectMonitorScript();
-		
+
 		if (injected) {
 			console.log('✅ Chrome CDP connected and monitoring active!');
 			console.log(`📊 TradingView events → ws://localhost:${TRADINGVIEW_PORT}/tradingview\n`);
@@ -245,7 +262,7 @@ const setupIpcHandlers = () => {
 		}
 
 		const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-		
+
 		if (isFullscreen) {
 			const fsWidth = Math.round(width * 0.75);
 			const fsHeight = Math.round(height * 0.85);
@@ -290,6 +307,21 @@ const setupIpcHandlers = () => {
 		await chromeCDP.disconnect();
 		return { ok: true };
 	});
+
+	// Preferences handler
+	ipcMain.handle('preferences:update', async (_, preferences) => {
+		console.log('[IPC] Updating preferences:', preferences);
+		// TODO: Send to Python backend via WebSocket or HTTP
+		// For now, just acknowledge
+		return { ok: true, preferences };
+	});
+
+	// Mouse event handler - allow clicks on specific elements
+	ipcMain.on('set-ignore-mouse-events', (event, ignore, options) => {
+		if (overlayWindow) {
+			overlayWindow.setIgnoreMouseEvents(ignore, options);
+		}
+	});
 };
 
 const setupAppLifecycle = () => {
@@ -318,9 +350,20 @@ app.whenReady().then(async () => {
 	setupIpcHandlers();
 	createOverlayWindow();
 	setupAppLifecycle();
-	
+
 	// Try to connect to Chrome after a short delay
 	setTimeout(async () => {
 		await connectToChrome();
 	}, 2000);
+});
+
+// IPC handler for desktop capturer (added for screen recording)
+ipcMain.handle('desktop-capturer:get-sources', async (event, options) => {
+	try {
+		const sources = await desktopCapturer.getSources(options);
+		return sources;
+	} catch (error) {
+		console.error('[Desktop Capturer] Error:', error);
+		return [];
+	}
 });

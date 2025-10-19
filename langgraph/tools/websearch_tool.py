@@ -23,7 +23,8 @@ try:
 except ImportError:
     SENTIMENT_AVAILABLE = False
 
-# 5-minute cache for search results
+# 5-minute cache for search results - news doesn't change that fast
+# This prevents excessive API calls while keeping sentiment reasonably fresh
 search_cache = TTLCache(maxsize=50, ttl=300)
 
 
