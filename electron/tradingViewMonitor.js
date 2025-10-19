@@ -6,7 +6,15 @@ class TradingViewMonitor {
 			price: '.buttonText-hw_3o_pb',
 			buyButton: '.buyButton-hw_3o_pb',
 			sellButton: '.sellButton-hw_3o_pb',
-			toastList: '.toastList-Hvz5Irky'
+			toastList: '.toastList-Hvz5Irky',
+			// Final confirmation buttons (appear after clicking buy/sell)
+			confirmButton: '.button-pP_E6i3F.button-D4RPB3ZC',
+			confirmButtonText: '.primaryText-D4RPB3ZC',
+			// Toast element and text span
+			toastElement: '.toastCommonBase-zMOxH_8U',
+			toastTextSpan: 'span', // span inside the toast
+			// Chart canvas - just use the canvas element
+			chartCanvas: 'canvas'
 		};
 
 		this.state = {
@@ -14,6 +22,17 @@ class TradingViewMonitor {
 			price: { value: null, lastUpdate: 0 },
 			buyButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
 			sellButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			// Final confirmation button tracking
+			confirmBuyButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			confirmSellButton: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
+			// Trade toast appearance tracking
+			tradeToast: {
+				appeared: false,
+				timestamp: 0,
+				text: null
+			},
+			// Chart canvas interaction
+			chartCanvas: { hoverStart: null, totalHoverMs: 0, clicked: false, clickTime: 0 },
 			lastTrade: null, // 'buy', 'sell', or null
 			tradeConfirmedTime: 0,
 			currentHover: null // Track currently hovered element
@@ -23,6 +42,9 @@ class TradingViewMonitor {
 		this.isActive = false;
 		this.hoverHistory = []; // Keep track of recent hovers
 		this.maxHoverHistory = 50; // Keep last 50 hovers
+		
+		// Store references to canvas elements
+		this.canvasElement = null;
 	}
 
 	// Extract ticker symbol and company name
@@ -72,6 +94,32 @@ class TradingViewMonitor {
 			clickTime: 0
 		};
 		
+		this.state.confirmBuyButton = {
+			hoverStart: null,
+			totalHoverMs: 0,
+			clicked: false,
+			clickTime: 0
+		};
+		
+		this.state.confirmSellButton = {
+			hoverStart: null,
+			totalHoverMs: 0,
+			clicked: false,
+			clickTime: 0
+		};
+		
+		this.state.chartCanvas = {
+			hoverStart: null,
+			totalHoverMs: 0,
+			clicked: false,
+			clickTime: 0
+		};
+		
+		this.state.tradeToast = {
+			appeared: false,
+			timestamp: 0,
+			text: null
+		};
 		this.state.lastTrade = null;
 		this.state.tradeConfirmedTime = 0;
 	}
@@ -88,6 +136,35 @@ class TradingViewMonitor {
 			return { changed: true, price };
 		}
 		return { changed: false, price };
+	}
+
+	// Extract toast data (continuously check for toast presence)
+	extractToast() {
+		const toastElement = document.querySelector(this.selectors.toastElement);
+		
+		if (toastElement) {
+			// Toast exists, extract text from span inside it
+			const spanElement = toastElement.querySelector(this.selectors.toastTextSpan);
+			const toastText = spanElement?.textContent?.trim() || toastElement.textContent?.trim() || null;
+			
+			// Update state
+			const now = Date.now();
+			const wasAppeared = this.state.tradeToast.appeared;
+			
+			this.state.tradeToast.appeared = true;
+			this.state.tradeToast.text = toastText;
+			
+			// Only update timestamp if this is a new toast
+			if (!wasAppeared || this.state.tradeToast.text !== toastText) {
+				this.state.tradeToast.timestamp = now;
+			}
+			
+			return { present: true, text: toastText };
+		} else {
+			// No toast present
+			// Don't reset appeared flag - keep last toast info
+			return { present: false, text: this.state.tradeToast.text };
+		}
 	}
 
 	// Setup hover tracking for buy/sell buttons
@@ -158,6 +235,80 @@ class TradingViewMonitor {
 		}
 	}
 
+	// Setup tracking for final confirmation buttons and canvas
+	setupConfirmationButtonsAndCanvas() {
+		// Use interval to watch for confirmation buttons appearing (they're dynamic)
+		const observeConfirmButtons = () => {
+			const checkInterval = setInterval(() => {
+				const confirmButtons = document.querySelectorAll(this.selectors.confirmButton);
+				
+				confirmButtons.forEach(button => {
+					// Skip if already tracked
+					if (button.dataset.tracked) return;
+					button.dataset.tracked = 'true';
+					
+					// Check if this is buy or sell by looking at the text inside
+					const textElement = button.querySelector(this.selectors.confirmButtonText);
+					const buttonText = textElement?.textContent?.toLowerCase() || '';
+					const isBuy = buttonText.includes('buy');
+					const isSell = buttonText.includes('sell');
+					
+					if (!isBuy && !isSell) return; // Not a trade button
+					
+					const stateKey = isBuy ? 'confirmBuyButton' : 'confirmSellButton';
+					
+					console.log(`[TradingView Monitor] Found confirm ${isBuy ? 'buy' : 'sell'} button, setting up tracking`);
+					
+					// Hover tracking with mouseenter/mouseleave
+					button.addEventListener('mouseenter', () => {
+						this.state[stateKey].hoverStart = Date.now();
+						console.log(`[TradingView Monitor] Confirm ${isBuy ? 'buy' : 'sell'} hover started`);
+					});
+					
+					button.addEventListener('mouseleave', () => {
+						if (this.state[stateKey].hoverStart) {
+							const duration = Date.now() - this.state[stateKey].hoverStart;
+							this.state[stateKey].totalHoverMs += duration;
+							this.state[stateKey].hoverStart = null;
+							console.log(`[TradingView Monitor] Confirm ${isBuy ? 'buy' : 'sell'} hover ended, duration:`, duration + 'ms');
+						}
+					});
+					
+					// Click tracking
+					button.addEventListener('click', () => {
+						this.state[stateKey].clicked = true;
+						this.state[stateKey].clickTime = Date.now();
+						console.log(`[TradingView Monitor] Confirm ${isBuy ? 'buy' : 'sell'} clicked`);
+						
+						// Auto-expire after 10 seconds
+						setTimeout(() => {
+							if (this.state[stateKey].clicked && Date.now() - this.state[stateKey].clickTime > 9000) {
+								this.state[stateKey].clicked = false;
+							}
+						}, 10000);
+					});
+				});
+			}, 500); // Check every 500ms for new buttons
+			
+			// Store interval so we can clear it later
+			this.confirmButtonInterval = checkInterval;
+		};
+		
+		// Canvas tracking uses global tracking (handled in recordHover and global click listener)
+		const canvases = document.querySelectorAll(this.selectors.chartCanvas);
+		console.log('[TradingView Monitor] Found', canvases.length, 'canvas elements');
+		
+		if (canvases.length > 0) {
+			// Store reference to first canvas (main chart)
+			this.canvasElement = canvases[0];
+			console.log('[TradingView Monitor] Tracking canvas element via global hover/click tracking');
+		} else {
+			console.warn('[TradingView Monitor] No canvas elements found!');
+		}
+		
+		observeConfirmButtons();
+	}
+
 	// Setup global hover tracking for ALL elements
 	setupGlobalHoverTracking() {
 		let lastHoveredElement = null;
@@ -196,6 +347,25 @@ class TradingViewMonitor {
 			lastHoveredElement = null;
 			hoverStartTime = null;
 			this.state.currentHover = null;
+		});
+		
+		// Global click tracking to capture canvas clicks
+		document.addEventListener('click', (event) => {
+			const element = event.target;
+			
+			// Check if canvas was clicked
+			if (element.tagName.toLowerCase() === 'canvas') {
+				this.state.chartCanvas.clicked = true;
+				this.state.chartCanvas.clickTime = Date.now();
+				console.log('[TradingView Monitor] Canvas clicked (via global tracking)');
+				
+				// Auto-expire after 5 seconds
+				setTimeout(() => {
+					if (this.state.chartCanvas.clicked && Date.now() - this.state.chartCanvas.clickTime > 4000) {
+						this.state.chartCanvas.clicked = false;
+					}
+				}, 5000);
+			}
 		});
 	}
 
@@ -247,6 +417,23 @@ class TradingViewMonitor {
 		if (this.hoverHistory.length > this.maxHoverHistory) {
 			this.hoverHistory.pop();
 		}
+		
+		// Check if this is a canvas element and update canvas hover state
+		if (element.tagName.toLowerCase() === 'canvas') {
+			if (isEnter) {
+				// Canvas hover started
+				this.state.chartCanvas.hoverStart = Date.now();
+				console.log('[TradingView Monitor] Canvas hover started (via global tracking)');
+			} else {
+				// Canvas hover ended
+				if (this.state.chartCanvas.hoverStart) {
+					const hoverDuration = Date.now() - this.state.chartCanvas.hoverStart;
+					this.state.chartCanvas.totalHoverMs += hoverDuration;
+					this.state.chartCanvas.hoverStart = null;
+					console.log('[TradingView Monitor] Canvas hover ended, duration:', hoverDuration + 'ms', 'total:', this.state.chartCanvas.totalHoverMs + 'ms');
+				}
+			}
+		}
 	}
 
 	// Monitor toast list for trade confirmations
@@ -257,31 +444,61 @@ class TradingViewMonitor {
 			return;
 		}
 
+		console.log('[TradingView Monitor] Toast monitor setup on:', toastList);
+
 		const observer = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				if (mutation.addedNodes.length > 0) {
-					// New toast appeared = trade confirmed!
+					// New toast appeared
 					const toast = mutation.addedNodes[0];
-					const toastText = toast?.textContent?.toLowerCase() || '';
+					const toastText = toast?.textContent?.trim() || '';
+					const toastTextLower = toastText.toLowerCase();
+					
+					console.log('[TradingView Monitor] 🔔 Toast detected!');
+					console.log('  Text:', toastText);
+					console.log('  Classes:', toast.className);
+					console.log('  Tag:', toast.tagName);
+					
+					// Check for toastCommonBase-zMOxH_8U class anywhere in the toast
+					let hasToastClass = false;
+					if (toast.className && typeof toast.className === 'string') {
+						hasToastClass = toast.className.includes('toastCommonBase');
+					}
+					
+					// Also check all child elements
+					const hasChildWithClass = toast.querySelector && toast.querySelector('[class*="toastCommonBase"]');
+					
+					console.log('  Has toast class:', hasToastClass);
+					console.log('  Has child with class:', !!hasChildWithClass);
+
+					// ALWAYS capture ANY toast that appears in the toast list
+					const now = Date.now();
+					this.state.tradeToast.appeared = true;
+					this.state.tradeToast.timestamp = now;
+					this.state.tradeToast.text = toastText;
+					console.log('[TradingView Monitor] ✅ Toast captured:', toastText.substring(0, 50));
 
 					// Determine if it was a buy or sell based on recent clicks
 					let tradeType = null;
-					const now = Date.now();
-					const recentBuyClick = this.state.buyButton.clicked && (now - this.state.buyButton.clickTime < 5000);
-					const recentSellClick = this.state.sellButton.clicked && (now - this.state.sellButton.clickTime < 5000);
+					const recentBuyClick = this.state.buyButton.clicked && (now - this.state.buyButton.clickTime < 10000);
+					const recentSellClick = this.state.sellButton.clicked && (now - this.state.sellButton.clickTime < 10000);
+					const recentConfirmBuy = this.state.confirmBuyButton.clicked && (now - this.state.confirmBuyButton.clickTime < 10000);
+					const recentConfirmSell = this.state.confirmSellButton.clicked && (now - this.state.confirmSellButton.clickTime < 10000);
 
-					if (recentBuyClick) {
+					if (recentBuyClick || recentConfirmBuy) {
 						tradeType = 'buy';
-					} else if (recentSellClick) {
+					} else if (recentSellClick || recentConfirmSell) {
 						tradeType = 'sell';
 					} else {
 						// Try to infer from toast text
-						if (toastText.includes('buy') || toastText.includes('bought')) {
+						if (toastTextLower.includes('buy') || toastTextLower.includes('bought') || toastTextLower.includes('long')) {
 							tradeType = 'buy';
-						} else if (toastText.includes('sell') || toastText.includes('sold')) {
+						} else if (toastTextLower.includes('sell') || toastTextLower.includes('sold') || toastTextLower.includes('short')) {
 							tradeType = 'sell';
 						}
 					}
+
+					console.log('[TradingView Monitor] Trade type:', tradeType);
 
 					this.state.lastTrade = tradeType;
 					this.state.tradeConfirmedTime = now;
@@ -295,6 +512,8 @@ class TradingViewMonitor {
 					// Reset click states after trade
 					this.state.buyButton.clicked = false;
 					this.state.sellButton.clicked = false;
+					this.state.confirmBuyButton.clicked = false;
+					this.state.confirmSellButton.clicked = false;
 				}
 			}
 		});
@@ -309,15 +528,17 @@ class TradingViewMonitor {
 
 	// Monitor ticker and price changes
 	setupDataMonitor() {
-		// Poll every 100ms for ticker/price changes
+		// Poll every 100ms for ticker/price/toast changes
 		this.dataPollInterval = setInterval(() => {
 			const ticker = this.extractTicker();
 			const price = this.extractPrice();
+			const toast = this.extractToast(); // Continuously check for toast
 
 			if (ticker?.changed || price?.changed) {
 				this.onDataUpdate({
 					ticker: ticker,
 					price: price,
+					toast: toast,
 					timestamp: Date.now()
 				});
 			}
@@ -326,9 +547,23 @@ class TradingViewMonitor {
 
 	// Generate current state snapshot
 	getStateSnapshot() {
+		const now = Date.now();
+		
+		// Calculate real-time hover times (include current hover if active)
+		const buyHoverMs = this.state.buyButton.totalHoverMs + 
+			(this.state.buyButton.hoverStart ? now - this.state.buyButton.hoverStart : 0);
+		const sellHoverMs = this.state.sellButton.totalHoverMs + 
+			(this.state.sellButton.hoverStart ? now - this.state.sellButton.hoverStart : 0);
+		const confirmBuyHoverMs = this.state.confirmBuyButton.totalHoverMs + 
+			(this.state.confirmBuyButton.hoverStart ? now - this.state.confirmBuyButton.hoverStart : 0);
+		const confirmSellHoverMs = this.state.confirmSellButton.totalHoverMs + 
+			(this.state.confirmSellButton.hoverStart ? now - this.state.confirmSellButton.hoverStart : 0);
+		const canvasHoverMs = this.state.chartCanvas.totalHoverMs + 
+			(this.state.chartCanvas.hoverStart ? now - this.state.chartCanvas.hoverStart : 0);
+		
 		return {
 			type: 'trading_state',
-			timestamp: Date.now(),
+			timestamp: now,
 			ticker: {
 				symbol: this.state.ticker.symbol,
 				company: this.state.ticker.company,
@@ -339,12 +574,33 @@ class TradingViewMonitor {
 				last_update: this.state.price.lastUpdate
 			},
 			interaction: {
-				buy_button_hover_ms: this.state.buyButton.totalHoverMs,
-				sell_button_hover_ms: this.state.sellButton.totalHoverMs,
+				// Initial buy/sell buttons
+				buy_button_hover_ms: buyHoverMs,
+				sell_button_hover_ms: sellHoverMs,
 				buy_button_clicked: this.state.buyButton.clicked,
 				sell_button_clicked: this.state.sellButton.clicked,
 				currently_hovering_buy: this.state.buyButton.hoverStart !== null,
-				currently_hovering_sell: this.state.sellButton.hoverStart !== null
+				currently_hovering_sell: this.state.sellButton.hoverStart !== null,
+				
+				// Final confirmation buttons (appear after initial buy/sell click)
+				confirm_buy_button_hover_ms: confirmBuyHoverMs,
+				confirm_sell_button_hover_ms: confirmSellHoverMs,
+				confirm_buy_button_clicked: this.state.confirmBuyButton.clicked,
+				confirm_sell_button_clicked: this.state.confirmSellButton.clicked,
+				currently_hovering_confirm_buy: this.state.confirmBuyButton.hoverStart !== null,
+				currently_hovering_confirm_sell: this.state.confirmSellButton.hoverStart !== null,
+				
+				// Chart canvas interaction
+				chart_canvas_hover_ms: canvasHoverMs,
+				chart_canvas_clicked: this.state.chartCanvas.clicked,
+				currently_hovering_chart: this.state.chartCanvas.hoverStart !== null,
+				
+				// Trade toast appearance (final confirmation that trade executed)
+				trade_toast: {
+					appeared: this.state.tradeToast.appeared,
+					timestamp: this.state.tradeToast.timestamp,
+					text: this.state.tradeToast.text
+				}
 			},
 			last_trade: {
 				type: this.state.lastTrade,
@@ -369,8 +625,9 @@ class TradingViewMonitor {
 		// Wait for page to load
 		setTimeout(() => {
 			this.setupButtonTracking();
+			this.setupConfirmationButtonsAndCanvas(); // Track confirmation buttons and canvas
 			this.setupGlobalHoverTracking(); // Add global hover tracking
-			this.setupToastMonitor();
+			// Toast is now checked continuously in setupDataMonitor
 			this.setupDataMonitor();
 			this.isActive = true;
 			console.log('[TradingView Monitor] Active');
@@ -386,10 +643,15 @@ class TradingViewMonitor {
 			observer.disconnect();
 		}
 
-		// Clear interval
+		// Clear intervals
 		if (this.dataPollInterval) {
 			clearInterval(this.dataPollInterval);
 			this.dataPollInterval = null;
+		}
+		
+		if (this.confirmButtonInterval) {
+			clearInterval(this.confirmButtonInterval);
+			this.confirmButtonInterval = null;
 		}
 
 		this.observers = [];

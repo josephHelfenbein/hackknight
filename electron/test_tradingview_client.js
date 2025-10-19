@@ -32,28 +32,39 @@ ws.on('message', (data) => {
 		}
 
 		if (event.type === 'trading_state') {
-			console.log('\n📊 Trading State Snapshot:');
-			console.log('   Ticker:', event.ticker.symbol || 'N/A');
-			console.log('   Price:', event.price.value || 'N/A');
-			console.log('   Buy Hover:', event.interaction.buy_button_hover_ms + 'ms', 
-			            event.interaction.currently_hovering_buy ? '(HOVERING NOW)' : '');
-			console.log('   Sell Hover:', event.interaction.sell_button_hover_ms + 'ms',
-			            event.interaction.currently_hovering_sell ? '(HOVERING NOW)' : '');
-			console.log('   Buy Clicked:', event.interaction.buy_button_clicked);
-			console.log('   Sell Clicked:', event.interaction.sell_button_clicked);
+			console.log('\n📊 ========================================');
+			console.log('TICKER:');
+			console.log('  symbol:', event.ticker.symbol);
+			console.log('  company:', event.ticker.company);
+			console.log('  last_update:', event.ticker.last_update);
 			
-			if (event.last_trade.type) {
-				console.log('   🎯 Last Trade:', event.last_trade.type.toUpperCase(), 
-				            'at', new Date(event.last_trade.confirmed_at).toLocaleTimeString());
-			}
+			console.log('\nINTERACTION:');
+			console.log('  Initial Buttons:');
+			console.log('    buy_button_hover_ms:', event.interaction.buy_button_hover_ms);
+			console.log('    buy_button_clicked:', event.interaction.buy_button_clicked);
+			console.log('    currently_hovering_buy:', event.interaction.currently_hovering_buy);
+			console.log('    sell_button_hover_ms:', event.interaction.sell_button_hover_ms);
+			console.log('    sell_button_clicked:', event.interaction.sell_button_clicked);
+			console.log('    currently_hovering_sell:', event.interaction.currently_hovering_sell);
 			
-			// Show current hover
-			if (event.hover?.current) {
-				const h = event.hover.current;
-				console.log('   🎯 Currently Hovering:', h.tag + (h.id ? '#' + h.id : ''), 
-				            h.classes.length > 0 ? '.' + h.classes.join('.') : '',
-				            h.text ? `"${h.text.substring(0, 30)}..."` : '');
-			}
+			console.log('  Confirmation Buttons:');
+			console.log('    confirm_buy_button_hover_ms:', event.interaction.confirm_buy_button_hover_ms);
+			console.log('    confirm_buy_button_clicked:', event.interaction.confirm_buy_button_clicked);
+			console.log('    currently_hovering_confirm_buy:', event.interaction.currently_hovering_confirm_buy);
+			console.log('    confirm_sell_button_hover_ms:', event.interaction.confirm_sell_button_hover_ms);
+			console.log('    confirm_sell_button_clicked:', event.interaction.confirm_sell_button_clicked);
+			console.log('    currently_hovering_confirm_sell:', event.interaction.currently_hovering_confirm_sell);
+			
+			console.log('  Chart Canvas:');
+			console.log('    chart_canvas_hover_ms:', event.interaction.chart_canvas_hover_ms);
+			console.log('    chart_canvas_clicked:', event.interaction.chart_canvas_clicked);
+			console.log('    currently_hovering_chart:', event.interaction.currently_hovering_chart);
+			
+			console.log('  Trade Toast:');
+			console.log('    appeared:', event.interaction.trade_toast.appeared);
+			console.log('    timestamp:', event.interaction.trade_toast.timestamp);
+			console.log('    text:', event.interaction.trade_toast.text);
+			console.log('========================================\n');
 			
 			return;
 		}
