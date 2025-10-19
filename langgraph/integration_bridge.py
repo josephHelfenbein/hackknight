@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+import aiohttp
 from typing import Dict, Any
 from langgraph.graph import agent
 from langgraph.data_integration import DOMIntegrator
@@ -166,8 +167,82 @@ async def _process_event_async(context: Dict[str, Any]):
         if message.get('message_type') in ['rule_violation']:
             print(f"✅ Critical message - always send")
         
-        # Send to Electron overlay
+        # Send to Electron overlay (show default message first)
         await send_to_overlay(message)
+        
+        # CRITICAL FIX: Enhanced ticker switching flow - USE FULL LLM TEXT
+        if current_ticker and message.get('message_type') == 'info':
+            # Step 1: Default message is already shown above
+            # Step 2: Get FULL LLM analysis from chat server (not truncated)
+            full_analysis = await get_full_ticker_analysis(current_ticker, context)
+            
+            # Step 3: Show FULL LLM analysis in modal if we got one
+            if full_analysis:
+                await send_to_overlay({
+                    'message_type': 'custom_analysis',
+                    'short_advice': f"🧠 {current_ticker}: {full_analysis}",
+                    'show_overlay': True,
+                    'confidence': 0.9
+                })
+            
+            # Also trigger background analysis for chat history (same full analysis)
+            await trigger_background_analysis(current_ticker, context, full_analysis)
+        
+        # CRITICAL FIX: Check for buy/sell hovers FIRST, regardless of message type or ticker switching
+        interactions = context.get('interactions', [])
+        buy_sell_hover = None
+        
+        for interaction in interactions:
+            target = interaction.get('target', '').lower()
+            if interaction.get('hovering') and ('buy' in target or 'sell' in target):
+                buy_sell_hover = 'buy' if 'buy' in target else 'sell'
+                break
+        
+        # Handle buy/sell hover IMMEDIATELY if detected
+        if buy_sell_hover and current_ticker:
+            print(f"💰 PRIORITY: Detected {buy_sell_hover} button hover for {current_ticker}")
+            
+            # Step 1: Get FULL LLM analysis for buy/sell action FIRST
+            full_analysis = await get_full_buysell_analysis(current_ticker, buy_sell_hover, context)
+            
+            # Step 2: Show FULL LLM analysis in modal if we got one
+            if full_analysis:
+                action_emoji = "💰" if buy_sell_hover == 'buy' else "🛑"
+                await send_to_overlay({
+                    'message_type': 'buysell_analysis',
+                    'short_advice': f"{action_emoji} {buy_sell_hover.upper()} {current_ticker}: {full_analysis}",
+                    'show_overlay': True,
+                    'confidence': 0.9
+                })
+                
+                # Step 3: Also trigger background analysis for chat history
+                await trigger_background_buysell_analysis(current_ticker, buy_sell_hover, context, full_analysis)
+                
+                print(f"✅ Buy/sell analysis complete for {current_ticker}")
+            else:
+                print(f"⚠️  No buy/sell analysis generated for {current_ticker}")
+            
+            # Continue with normal flow (don't return early) - let ticker switching also happen if needed
+        
+        # Enhanced ticker switching flow - USE FULL LLM TEXT
+        if current_ticker and message.get('message_type') == 'info':
+            # Step 1: Show default message first
+            await send_to_overlay(message)
+            
+            # Step 2: Get FULL LLM analysis from chat server (not truncated)
+            full_analysis = await get_full_ticker_analysis(current_ticker, context)
+            
+            # Step 3: Show FULL LLM analysis in modal if we got one
+            if full_analysis:
+                await send_to_overlay({
+                    'message_type': 'custom_analysis',
+                    'short_advice': f"🧠 {current_ticker}: {full_analysis}",
+                    'show_overlay': True,
+                    'confidence': 0.9
+                })
+            
+            # Also trigger background analysis for chat history (same full analysis)
+            await trigger_background_analysis(current_ticker, context, full_analysis)
         
         return {'success': True, 'message': message}
         
@@ -245,6 +320,298 @@ async def send_to_overlay(message: Dict[str, Any]):
             print(f"⚠️  Failed to send after retry: {e}")
     except Exception as e:
         print(f"⚠️  Failed to send to overlay: {e}")
+
+async def get_full_ticker_analysis(ticker: str, context: Dict[str, Any]):
+    """Get FULL LLM analysis for ticker switching (NO TRUNCATION)"""
+    try:
+        # Get user preferences for trading preferences text
+        from langgraph.user_preferences import get_user_preferences
+        user_prefs = get_user_preferences()
+        
+        # Extract market data from context
+        dom_context = context.get('dom_context', {})
+        market_data = {
+            'last': dom_context.get('price', 0),
+            'change_pct': dom_context.get('change_percent', 0)
+        }
+        
+        # Get sentiment data if available
+        sentiment_data = context.get('sentiment_data')
+        
+        # Prepare payload for FULL analysis
+        payload = {
+            'ticker': ticker,
+            'market_data': market_data,
+            'sentiment_data': sentiment_data,
+            'trading_preferences': getattr(user_prefs, 'trading_preferences', 'Default trading preferences'),
+            'background_analysis': True,  # Get full analysis, not shortened
+            'timestamp': int(time.time() * 1000)
+        }
+        
+        print(f"🎯 Getting FULL LLM analysis for {ticker}...")
+        
+        # Call chat server for FULL analysis
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                'http://localhost:8001/background-analysis',
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5)  # Longer timeout for full analysis
+            ) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    analysis = result.get('analysis')
+                    
+                    if analysis:
+                        print(f"✅ FULL analysis received: {len(analysis)} characters")
+                        # Return FULL analysis - NO TRUNCATION
+                        return analysis
+                    else:
+                        print(f"⚠️  No analysis returned for {ticker}")
+                        return None
+                else:
+                    print(f"❌ Full analysis failed: HTTP {response.status}")
+                    return None
+                    
+    except asyncio.TimeoutError:
+        print(f"⏰ Full analysis timeout for {ticker}")
+        return None
+    except Exception as e:
+        print(f"❌ Full analysis error for {ticker}: {e}")
+        return None
+
+async def trigger_background_analysis(ticker: str, context: Dict[str, Any], full_analysis: str = None):
+    """Use the FULL LLM analysis for chat history (no additional API call needed)"""
+    try:
+        # If we already have the full analysis, use it directly
+        if full_analysis:
+            print(f"🧠 Using existing FULL analysis for chat history: {len(full_analysis)} characters")
+            
+            # Send FULL analysis to overlay for chat history
+            await send_to_overlay({
+                'overlay_command': {
+                    'message_type': 'background_chat',
+                    'short_advice': f"📊 {ticker}: {full_analysis}",
+                    'show_overlay': False,  # Don't show as toast
+                    'add_to_chat': True,    # Add to chat history
+                    'confidence': 0.8
+                },
+                'timestamp': int(time.time() * 1000)
+            })
+            return
+        
+        # Fallback: If no analysis provided, make API call (shouldn't happen with new flow)
+        print(f"⚠️  No analysis provided, making fallback API call for {ticker}")
+        
+        # Get user preferences for trading preferences text
+        from langgraph.user_preferences import get_user_preferences
+        user_prefs = get_user_preferences()
+        
+        # Extract market data from context
+        dom_context = context.get('dom_context', {})
+        market_data = {
+            'last': dom_context.get('price', 0),
+            'change_pct': dom_context.get('change_percent', 0)
+        }
+        
+        # Get sentiment data if available
+        sentiment_data = context.get('sentiment_data')
+        
+        # Prepare payload for background analysis
+        payload = {
+            'ticker': ticker,
+            'market_data': market_data,
+            'sentiment_data': sentiment_data,
+            'trading_preferences': getattr(user_prefs, 'trading_preferences', 'Default trading preferences'),
+            'background_analysis': True,
+            'timestamp': int(time.time() * 1000)
+        }
+        
+        # Call chat server for background analysis
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                'http://localhost:8001/background-analysis',
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5)
+            ) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    analysis = result.get('analysis')
+                    
+                    if analysis:
+                        print(f"✅ Fallback analysis: {analysis}")
+                        
+                        # Send to overlay for chat history
+                        await send_to_overlay({
+                            'overlay_command': {
+                                'message_type': 'background_chat',
+                                'short_advice': f"📊 {ticker}: {analysis}",
+                                'show_overlay': False,  # Don't show as toast
+                                'add_to_chat': True,    # Add to chat history
+                                'confidence': 0.8
+                            },
+                            'timestamp': int(time.time() * 1000)
+                        })
+                    else:
+                        print(f"⚠️  No analysis returned for {ticker}")
+                else:
+                    print(f"❌ Background analysis failed: HTTP {response.status}")
+                    
+    except asyncio.TimeoutError:
+        print(f"⏰ Background analysis timeout for {ticker}")
+    except Exception as e:
+        print(f"❌ Background analysis error for {ticker}: {e}")
+
+async def get_full_buysell_analysis(ticker: str, action: str, context: Dict[str, Any]):
+    """Get FULL LLM analysis for buy/sell button hovers (NO TRUNCATION)"""
+    try:
+        # Get user preferences for trading preferences text
+        from langgraph.user_preferences import get_user_preferences
+        user_prefs = get_user_preferences()
+        
+        # Extract market data from context
+        dom_context = context.get('dom_context', {})
+        market_data = {
+            'last': dom_context.get('price', 0),
+            'change_pct': dom_context.get('change_percent', 0)
+        }
+        
+        # Get sentiment data if available
+        sentiment_data = context.get('sentiment_data')
+        
+        # Create specialized prompt for buy/sell analysis
+        action_context = f"User is hovering over {action.upper()} button for {ticker}"
+        
+        # Prepare payload for FULL buy/sell analysis
+        payload = {
+            'ticker': ticker,
+            'market_data': market_data,
+            'sentiment_data': sentiment_data,
+            'trading_preferences': getattr(user_prefs, 'trading_preferences', 'Default trading preferences'),
+            'background_analysis': True,  # Get full analysis, not shortened
+            'action_context': action_context,  # Add buy/sell context
+            'timestamp': int(time.time() * 1000)
+        }
+        
+        print(f"💰 Getting FULL LLM {action} analysis for {ticker}...")
+        
+        # Call chat server for FULL buy/sell analysis
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                'http://localhost:8001/background-analysis',
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5)  # Longer timeout for full analysis
+            ) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    analysis = result.get('analysis')
+                    
+                    if analysis:
+                        print(f"✅ FULL {action} analysis received: {len(analysis)} characters")
+                        # Return FULL analysis - NO TRUNCATION
+                        return analysis
+                    else:
+                        print(f"⚠️  No {action} analysis returned for {ticker}")
+                        return None
+                else:
+                    print(f"❌ Full {action} analysis failed: HTTP {response.status}")
+                    return None
+                    
+    except asyncio.TimeoutError:
+        print(f"⏰ Full {action} analysis timeout for {ticker}")
+        return None
+    except Exception as e:
+        print(f"❌ Full {action} analysis error for {ticker}: {e}")
+        return None
+
+async def trigger_background_buysell_analysis(ticker: str, action: str, context: Dict[str, Any], full_analysis: str = None):
+    """Use the FULL LLM buy/sell analysis for chat history (no additional API call needed)"""
+    try:
+        # If we already have the full analysis, use it directly
+        if full_analysis:
+            print(f"💰 Using existing FULL {action} analysis for chat history: {len(full_analysis)} characters")
+            
+            action_emoji = "💰" if action == 'buy' else "🛑"
+            
+            # Send FULL analysis to overlay for chat history
+            await send_to_overlay({
+                'overlay_command': {
+                    'message_type': 'background_chat',
+                    'short_advice': f"{action_emoji} {action.upper()} {ticker}: {full_analysis}",
+                    'show_overlay': False,  # Don't show as toast
+                    'add_to_chat': True,    # Add to chat history
+                    'confidence': 0.8
+                },
+                'timestamp': int(time.time() * 1000)
+            })
+            return
+        
+        # Fallback: If no analysis provided, make API call (shouldn't happen with new flow)
+        print(f"⚠️  No {action} analysis provided, making fallback API call for {ticker}")
+        
+        # Get user preferences for trading preferences text
+        from langgraph.user_preferences import get_user_preferences
+        user_prefs = get_user_preferences()
+        
+        # Extract market data from context
+        dom_context = context.get('dom_context', {})
+        market_data = {
+            'last': dom_context.get('price', 0),
+            'change_pct': dom_context.get('change_percent', 0)
+        }
+        
+        # Get sentiment data if available
+        sentiment_data = context.get('sentiment_data')
+        
+        # Create specialized prompt for buy/sell analysis
+        action_context = f"User is considering {action.upper()} action for {ticker}"
+        
+        # Prepare payload for background buy/sell analysis
+        payload = {
+            'ticker': ticker,
+            'market_data': market_data,
+            'sentiment_data': sentiment_data,
+            'trading_preferences': getattr(user_prefs, 'trading_preferences', 'Default trading preferences'),
+            'background_analysis': True,
+            'action_context': action_context,
+            'timestamp': int(time.time() * 1000)
+        }
+        
+        # Call chat server for background buy/sell analysis
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                'http://localhost:8001/background-analysis',
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=5)
+            ) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    analysis = result.get('analysis')
+                    
+                    if analysis:
+                        print(f"✅ Fallback {action} analysis: {analysis}")
+                        
+                        action_emoji = "💰" if action == 'buy' else "🛑"
+                        
+                        # Send to overlay for chat history
+                        await send_to_overlay({
+                            'overlay_command': {
+                                'message_type': 'background_chat',
+                                'short_advice': f"{action_emoji} {action.upper()} {ticker}: {analysis}",
+                                'show_overlay': False,  # Don't show as toast
+                                'add_to_chat': True,    # Add to chat history
+                                'confidence': 0.8
+                            },
+                            'timestamp': int(time.time() * 1000)
+                        })
+                    else:
+                        print(f"⚠️  No {action} analysis returned for {ticker}")
+                else:
+                    print(f"❌ Background {action} analysis failed: HTTP {response.status}")
+                    
+    except asyncio.TimeoutError:
+        print(f"⏰ Background {action} analysis timeout for {ticker}")
+    except Exception as e:
+        print(f"❌ Background {action} analysis error for {ticker}: {e}")
 
 async def start_integration():
     """Start the integration bridge"""

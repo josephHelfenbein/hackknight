@@ -1,0 +1,4 @@
+# Additional requirements for TTS functionality
+python-dotenv==1.0.0
+pygame==2.5.2
+aiohttp==3.9.1

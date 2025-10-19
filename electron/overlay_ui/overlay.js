@@ -630,6 +630,143 @@ function showSessionHistory() {
 
 document.getElementById('view-history').addEventListener('click', showSessionHistory);
 
+// ===== ELEVENLABS TTS =====
+class TTSManager {
+	constructor() {
+		this.isPlaying = false;
+		this.currentAudio = null;
+		this.apiKey = null;
+		this.voiceId = '21m00Tcm4TlvDq8ikWAM'; // Default voice (Rachel)
+		this.modelId = 'eleven_turbo_v2';
+		this.settings = {
+			stability: 0.5,
+			similarity_boost: 0.8,
+			style: 0.0,
+			use_speaker_boost: true
+		};
+		
+		// Load API key from environment or localStorage
+		this.loadApiKey();
+	}
+
+	async loadApiKey() {
+		// Try to get API key from Electron main process
+		if (window.electronAPI && window.electronAPI.getEnvVar) {
+			try {
+				this.apiKey = await window.electronAPI.getEnvVar('ELEVENLABS_API_KEY');
+				if (this.apiKey) {
+					console.log('[TTS] API key loaded from environment');
+					return;
+				}
+			} catch (error) {
+				console.warn('[TTS] Could not load API key from environment:', error);
+			}
+		}
+
+		// Fallback: check localStorage
+		const savedKey = localStorage.getItem('elevenlabs_api_key');
+		if (savedKey) {
+			this.apiKey = savedKey;
+			console.log('[TTS] API key loaded from localStorage');
+		} else {
+			console.warn('[TTS] No API key found - TTS disabled');
+		}
+	}
+
+	async speak(text) {
+		if (!this.apiKey) {
+			console.warn('[TTS] No API key - skipping TTS');
+			return;
+		}
+
+		if (this.isPlaying) {
+			// Stop current audio
+			this.stop();
+		}
+
+		try {
+			console.log(`[TTS] Generating speech for: ${text.substring(0, 50)}...`);
+			
+			const payload = {
+				text: text,
+				model_id: this.modelId,
+				voice_settings: {
+					stability: this.settings.stability,
+					similarity_boost: this.settings.similarity_boost,
+					style: this.settings.style,
+					use_speaker_boost: this.settings.use_speaker_boost
+				}
+			};
+
+			const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${this.voiceId}`, {
+				method: 'POST',
+				headers: {
+					'Accept': 'audio/mpeg',
+					'Content-Type': 'application/json',
+					'xi-api-key': this.apiKey
+				},
+				body: JSON.stringify(payload)
+			});
+
+			if (!response.ok) {
+				const errorText = await response.text();
+				throw new Error(`ElevenLabs API error: ${response.status} - ${errorText}`);
+			}
+
+			// Get audio data as blob
+			const audioBlob = await response.blob();
+			const audioUrl = URL.createObjectURL(audioBlob);
+
+			// Create and play audio
+			this.currentAudio = new Audio(audioUrl);
+			this.isPlaying = true;
+
+			this.currentAudio.onended = () => {
+				this.isPlaying = false;
+				URL.revokeObjectURL(audioUrl);
+				this.currentAudio = null;
+				console.log('[TTS] Playback finished');
+			};
+
+			this.currentAudio.onerror = (error) => {
+				console.error('[TTS] Audio playback error:', error);
+				this.isPlaying = false;
+				URL.revokeObjectURL(audioUrl);
+				this.currentAudio = null;
+			};
+
+			await this.currentAudio.play();
+			console.log(`[TTS] Playing speech: ${audioBlob.size} bytes`);
+
+		} catch (error) {
+			console.error('[TTS] Error:', error);
+			this.isPlaying = false;
+		}
+	}
+
+	stop() {
+		if (this.currentAudio) {
+			this.currentAudio.pause();
+			this.currentAudio.currentTime = 0;
+			this.currentAudio = null;
+		}
+		this.isPlaying = false;
+	}
+
+	// Clean text for TTS (remove emojis, markdown, etc.)
+	cleanTextForTTS(text) {
+		return text
+			.replace(/[📊💰🛑🧠⚠️✅❌💡📈📉🎯🔥⭐]/g, '') // Remove emojis
+			.replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold markdown
+			.replace(/\*(.*?)\*/g, '$1') // Remove italic markdown
+			.replace(/`(.*?)`/g, '$1') // Remove code markdown
+			.replace(/#{1,6}\s/g, '') // Remove headers
+			.replace(/\n+/g, '. ') // Replace newlines with periods
+			.replace(/\s+/g, ' ') // Normalize whitespace
+			.trim();
+	}
+}
+
 // ===== BACKEND CONNECTION =====
 class BackendConnection {
 	constructor() {
@@ -720,6 +857,17 @@ class BackendConnection {
 	}
 
 	handleMessage(message) {
+		// Handle background chat messages differently
+		if (message.add_to_chat && message.message_type === 'background_chat') {
+			// Add directly to chat history without showing toast
+			if (window.rezon && window.rezon.chatManager) {
+				const analysis = message.short_advice.replace(/^📊\s+\w+:\s*/, ''); // Remove ticker prefix
+				const ticker = message.short_advice.match(/📊\s+(\w+):/)?.[1] || 'Unknown';
+				window.rezon.chatManager.addMessage('assistant', `📊 Background analysis for ${ticker}: ${analysis}`);
+			}
+			return;
+		}
+
 		if (!message.show_overlay) return;
 
 		const duration = (state.preferences.message_duration_sec || 3) * 1000;
@@ -731,6 +879,20 @@ class BackendConnection {
 			duration,
 			message.confidence
 		);
+
+		// CRITICAL FIX: Trigger TTS for LLM responses in modals/toasts
+		if (window.rezon && window.rezon.ttsManager && message.short_advice) {
+			// Check if this is an LLM-generated response (not just DOM state updates)
+			const isLLMResponse = message.message_type && [
+				'custom_analysis', 'buysell_analysis', 'guidance', 'warning', 'critical_warning'
+			].includes(message.message_type);
+			
+			if (isLLMResponse) {
+				const cleanText = window.rezon.ttsManager.cleanTextForTTS(message.short_advice);
+				console.log('[TTS] Triggering TTS for LLM response:', cleanText.substring(0, 50) + '...');
+				window.rezon.ttsManager.speak(cleanText);
+			}
+		}
 
 		// Log event
 		if (state.sessionActive) {
@@ -823,7 +985,15 @@ class ChatManager {
 				
 				// Remove typing indicator and add real response
 				this.removeMessage(typingId);
-				this.addMessage('assistant', response.answer || 'I apologize, but I encountered an issue processing your question.');
+				const answer = response.answer || 'I apologize, but I encountered an issue processing your question.';
+				this.addMessage('assistant', answer);
+				
+				// CRITICAL FIX: Trigger TTS for chat responses
+				if (window.rezon && window.rezon.ttsManager && answer) {
+					const cleanText = window.rezon.ttsManager.cleanTextForTTS(answer);
+					console.log('[TTS] Triggering TTS for chat response:', cleanText.substring(0, 50) + '...');
+					window.rezon.ttsManager.speak(cleanText);
+				}
 			} catch (error) {
 				console.error('[Chat] Error:', error);
 				this.removeMessage(typingId);
@@ -843,7 +1013,7 @@ class ChatManager {
 			timestamp: Date.now()
 		};
 
-		const response = await fetch('http://localhost:8000/ask-rezon', {
+		const response = await fetch('http://localhost:8001/ask-rezon', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(payload)
@@ -976,7 +1146,7 @@ class BackgroundLLM {
 		};
 
 		try {
-			const response = await fetch('http://localhost:8000/background-analysis', {
+			const response = await fetch('http://localhost:8001/background-analysis', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(payload)
@@ -1006,6 +1176,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const backend = new BackendConnection();
 	const chatManager = new ChatManager();
 	const backgroundLLM = new BackgroundLLM(chatManager);
+	const ttsManager = new TTSManager();
 
 	// Connect background LLM to backend messages
 	const originalHandleMessage = backend.handleMessage.bind(backend);
@@ -1013,15 +1184,42 @@ document.addEventListener('DOMContentLoaded', () => {
 		// Call original handler for toasts
 		originalHandleMessage(message);
 		
-		// Extract ticker and data for background analysis
-		if (message.ticker && message.market_data) {
-			backgroundLLM.onTickerChange(
-				message.ticker, 
-				message.market_data, 
-				message.sentiment_data
-			);
+		// CRITICAL FIX: Extract ticker from message content for background analysis
+		const ticker = extractTickerFromMessage(message);
+		if (ticker) {
+			console.log(`[Background LLM] Detected ticker: ${ticker} from message: ${message.short_advice}`);
+			// Simulate market data for background analysis
+			const mockMarketData = {
+				last: 100 + Math.random() * 200,
+				change_pct: (Math.random() - 0.5) * 10
+			};
+			backgroundLLM.onTickerChange(ticker, mockMarketData, null);
 		}
 	};
+
+	// Helper function to extract ticker from message
+	function extractTickerFromMessage(message) {
+		if (!message.short_advice) return null;
+		
+		// Look for ticker patterns like "TSLA:", "AAPL at", etc.
+		const tickerPatterns = [
+			/([A-Z]{2,5}):/,           // TSLA:, AAPL:
+			/([A-Z]{2,5})\s+at/,      // TSLA at, AAPL at
+			/([A-Z]{2,5})\s+up/,      // TSLA up, AAPL up
+			/([A-Z]{2,5})\s+down/,    // TSLA down, AAPL down
+			/([A-Z]{2,5})\s+-/,       // TSLA -, AAPL -
+			/([A-Z]{2,5})\s+\$/       // TSLA $, AAPL $
+		];
+		
+		for (const pattern of tickerPatterns) {
+			const match = message.short_advice.match(pattern);
+			if (match) {
+				return match[1];
+			}
+		}
+		
+		return null;
+	}
 
 	// Expose for debugging
 	window.rezon = {
@@ -1030,9 +1228,36 @@ document.addEventListener('DOMContentLoaded', () => {
 		backend,
 		chatManager,
 		backgroundLLM,
+		ttsManager,
 		startSession,
 		endSession,
-		testToast: () => backend.testToast()
+		testToast: () => backend.testToast(),
+		// Test functions for debugging
+		testChat: () => {
+			console.log('[Test] Testing chat input field...');
+			const input = document.getElementById('question-input');
+			input.focus();
+			input.value = 'Test message';
+			console.log('[Test] Input field value:', input.value);
+		},
+		testBackgroundLLM: () => {
+			console.log('[Test] Testing background LLM with simulated ticker...');
+			const testMessage = {
+				short_advice: 'TSLA: $250.00 (+2.5%) - momentum building',
+				message_type: 'info',
+				show_overlay: true
+			};
+			backend.handleMessage(testMessage);
+		},
+		simulateTickerChange: (ticker) => {
+			console.log(`[Test] Simulating ticker change to ${ticker}...`);
+			const testMessage = {
+				short_advice: `${ticker}: $${(100 + Math.random() * 200).toFixed(2)} (${((Math.random() - 0.5) * 10).toFixed(1)}%)`,
+				message_type: 'info',
+				show_overlay: true
+			};
+			backend.handleMessage(testMessage);
+		}
 	};
 
 	console.log('[Rezon] Ready with chat functionality!');

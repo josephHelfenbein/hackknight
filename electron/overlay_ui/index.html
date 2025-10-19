@@ -59,10 +59,10 @@
 				position: absolute;
 				top: 110px;
 				right: 40px;
-				width: 480px;
-				min-height: 420px;
+				width: 720px;
+				min-height: 600px;
 				max-height: calc(100vh - 130px);
-				padding: 22px;
+				padding: 20px;
 				border-radius: 16px;
 				background: rgba(12, 17, 28, 0.9);
 				border: 1px solid rgba(90, 220, 255, 0.35);
@@ -70,12 +70,14 @@
 				color: #f4f8fb;
 				display: flex;
 				flex-direction: column;
-				gap: 1.5vh;
+				gap: 12px;
 				pointer-events: none;
 				opacity: 0;
 				transform: translateY(-8px);
 				transition: all 220ms ease;
 				overflow-y: auto;
+				overflow-x: hidden;
+				word-wrap: break-word;
 				z-index: 9998;
 			}
 
@@ -90,14 +92,88 @@
 				top: 50%;
 				left: 50%;
 				transform: translate(-50%, -50%);
-				width: 90vw;
-				max-width: 1400px;
-				height: 85vh;
-				max-height: 900px;
+				width: 98vw;
+				max-width: 1800px;
+				height: 95vh;
+				max-height: 1200px;
 				border-radius: 16px;
 				overflow-y: auto;
-				padding: 3vh 3vw;
+				overflow-x: hidden;
+				padding: 24px 32px;
 				box-sizing: border-box;
+				font-size: 0.9rem;
+				word-wrap: break-word;
+			}
+
+			.overlay-panel.expanded .overlay-heading {
+				font-size: 1.1rem;
+				margin-bottom: 16px;
+			}
+
+			.overlay-panel.expanded .advice-card {
+				padding: 20px 24px;
+				margin-bottom: 20px;
+			}
+
+			.overlay-panel.expanded .advice-card h2 {
+				font-size: 1.25rem;
+				margin-bottom: 12px;
+			}
+
+			.overlay-panel.expanded .advice-card p {
+				font-size: 1rem;
+				line-height: 1.5;
+			}
+
+			.overlay-panel.expanded #trading-preferences {
+				height: 160px;
+				font-size: 0.95rem;
+				padding: 14px;
+			}
+
+			.overlay-panel.expanded #chat-history {
+				max-height: 500px;
+				margin-bottom: 20px;
+			}
+
+			.overlay-panel.expanded #chat-messages {
+				gap: 10px;
+			}
+
+			.overlay-panel.expanded #chat-messages > div {
+				padding: 10px 14px !important;
+				font-size: 0.9rem !important;
+				line-height: 1.4 !important;
+			}
+
+			.overlay-panel.expanded input[type='text'] {
+				padding: 12px 18px;
+				font-size: 1rem;
+			}
+
+			.overlay-panel.expanded button {
+				padding: 12px 20px;
+				font-size: 1rem;
+			}
+
+			.overlay-panel.expanded .settings-item {
+				padding: 12px 0;
+				font-size: 1rem;
+			}
+
+			.overlay-panel.expanded .status-indicators {
+				gap: 12px;
+				margin-bottom: 20px;
+			}
+
+			.overlay-panel.expanded .status-pill {
+				padding: 8px 14px;
+				font-size: 0.9rem;
+			}
+
+			.overlay-panel.expanded .session-btn {
+				padding: 10px 16px;
+				font-size: 0.9rem;
 			}
 
 			.panel-controls {
@@ -174,19 +250,23 @@
 			}
 
 			.advice-card h2 {
-				margin: 0 0 1vh;
-				font-size: clamp(1rem, 1.15rem, 1.3rem);
+				margin: 0 0 8px;
+				font-size: clamp(0.9rem, 1rem, 1.1rem);
+				word-wrap: break-word;
+				overflow-wrap: break-word;
 			}
 
 			.advice-card p {
-				margin: 0.5vh 0;
-				font-size: clamp(0.85rem, 0.95rem, 1.05rem);
-				line-height: 1.5;
+				margin: 4px 0;
+				font-size: clamp(0.8rem, 0.85rem, 0.9rem);
+				line-height: 1.4;
 				color: rgba(235, 245, 255, 0.85);
+				word-wrap: break-word;
+				overflow-wrap: break-word;
 			}
 
 			.advice-card .confidence {
-				font-size: clamp(0.75rem, 0.8rem, 0.9rem);
+				font-size: clamp(0.7rem, 0.75rem, 0.8rem);
 				text-transform: uppercase;
 				letter-spacing: 0.08em;
 				color: rgba(145, 238, 255, 0.7);
@@ -201,11 +281,13 @@
 				flex: 1;
 				border-radius: 999px;
 				border: 1px solid rgba(90, 220, 255, 0.3);
-				padding: 1.2vh 1.5vw;
+				padding: 10px 16px;
 				background: rgba(3, 6, 12, 0.85);
 				color: white;
-				font-size: clamp(0.85rem, 0.95rem, 1.05rem);
+				font-size: clamp(0.8rem, 0.85rem, 0.9rem);
 				outline: none;
+				box-sizing: border-box;
+				min-width: 0;
 			}
 
 			input[type='text']:focus {
@@ -215,13 +297,15 @@
 			button {
 				border: none;
 				border-radius: 999px;
-				padding: 1.2vh 1.8vw;
+				padding: 10px 20px;
 				background: rgba(90, 220, 255, 0.85);
 				color: rgba(6, 12, 18, 0.9);
 				font-weight: 600;
-				font-size: clamp(0.85rem, 0.9rem, 1rem);
+				font-size: clamp(0.8rem, 0.85rem, 0.9rem);
 				cursor: pointer;
 				transition: background 130ms ease;
+				white-space: nowrap;
+				flex-shrink: 0;
 			}
 
 			button:hover {
@@ -467,8 +551,8 @@
 				</div>
 
 				<article class="advice-card">
-					<h2 id="action-title">Awaiting signal</h2>
-					<p id="short-advice">Ask a question or let me observe the scene.</p>
+					<h2 id="action-title">Ready to assist</h2>
+					<p id="short-advice">Ask a question or switch tickers to see analysis.</p>
 					<p class="confidence" id="confidence">Confidence — 0%</p>
 				</article>
 
@@ -488,7 +572,7 @@
 				</div>
 
 				<!-- Chat History -->
-				<div id="chat-history" style="max-height: 200px; overflow-y: auto; margin-bottom: 1vh; border: 1px solid rgba(90, 220, 255, 0.2); border-radius: 8px; padding: 12px; background: rgba(3, 6, 12, 0.5);">
+				<div id="chat-history" style="max-height: 450px; overflow-y: auto; margin-bottom: 1vh; border: 1px solid rgba(90, 220, 255, 0.2); border-radius: 8px; padding: 12px; background: rgba(3, 6, 12, 0.5);">
 					<div id="chat-messages" style="display: flex; flex-direction: column; gap: 8px;">
 						<div style="color: rgba(180, 220, 255, 0.6); font-size: 0.8rem; text-align: center; padding: 20px;">
 							Chat history will appear here. Switch tickers to see background analysis.
@@ -496,14 +580,15 @@
 					</div>
 				</div>
 
-				<form id="question-form">
+				<form id="question-form" style="pointer-events: auto;">
 					<input
 						type="text"
 						id="question-input"
 						placeholder="Ask Rezon..."
 						autocomplete="off"
+						style="pointer-events: auto; -webkit-user-select: text; user-select: text;"
 					/>
-					<button type="submit">Send</button>
+					<button type="submit" style="pointer-events: auto;">Send</button>
 				</form>
 
 				<div class="settings-section" id="settings-section">

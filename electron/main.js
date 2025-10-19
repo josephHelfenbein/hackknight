@@ -153,7 +153,7 @@ const createOverlayWindow = () => {
 		resizable: false,
 		alwaysOnTop: true,
 		skipTaskbar: true,
-		focusable: false,
+		focusable: true,  // CRITICAL FIX: Allow input focus
 		hasShadow: false,
 		acceptFirstMouse: true,
 		show: false,

@@ -6,8 +6,26 @@ from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 import asyncio
 import json
+import sys
+import os
+import aiohttp
+from dotenv import load_dotenv
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from langgraph.graph import agent, llm
 from langgraph.user_preferences import get_user_preferences
+
+# Load environment variables
+load_dotenv()
+
+# ElevenLabs configuration
+ELEVENLABS_API_KEY = os.getenv('ELEVENLABS_API_KEY')
+ELEVENLABS_VOICE_ID = os.getenv('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM')
+ELEVENLABS_MODEL_ID = os.getenv('ELEVENLABS_MODEL_ID', 'eleven_turbo_v2')
+ELEVENLABS_STABILITY = float(os.getenv('ELEVENLABS_STABILITY', '0.5'))
+ELEVENLABS_SIMILARITY_BOOST = float(os.getenv('ELEVENLABS_SIMILARITY_BOOST', '0.8'))
+ELEVENLABS_STYLE = float(os.getenv('ELEVENLABS_STYLE', '0.0'))
+ELEVENLABS_USE_SPEAKER_BOOST = os.getenv('ELEVENLABS_USE_SPEAKER_BOOST', 'true').lower() == 'true'
 
 app = FastAPI()
 
@@ -28,6 +46,7 @@ class BackgroundAnalysisRequest(BaseModel):
     sentiment_data: Optional[Dict[str, Any]] = None
     trading_preferences: str
     background_analysis: bool = True
+    action_context: Optional[str] = None  # For buy/sell button hovers
     timestamp: int
 
 @app.post("/ask-rezon")
@@ -46,10 +65,6 @@ async def ask_rezon(request: AskRezonRequest):
         
         # Get user preferences
         user_prefs = get_user_preferences()
-        
-        # Force LLM usage for chat queries
-        from langgraph.nodes.message_generator import generate_contextual_message_node
-        from langgraph.prompts import CHAT_PROMPT
         
         if llm is None:
             return {
@@ -123,8 +138,27 @@ async def background_analysis(request: BackgroundAnalysisRequest):
             signal = sentiment.get('trading_signal', 'neutral')
             sentiment_info = f"News sentiment: {signal}"
         
-        # Create background analysis prompt
-        analysis_prompt = f"""You are Rezon, analyzing {request.ticker} in the background for the user's chat history.
+        # Create background analysis prompt - handle buy/sell context
+        if request.action_context:
+            # This is a buy/sell button hover analysis
+            analysis_prompt = f"""You are Rezon, providing analysis for a buy/sell decision on {request.ticker}.
+
+User's Trading Preferences: {request.trading_preferences}
+
+Current Data:
+- Ticker: {request.ticker}
+- {market_info}
+- {sentiment_info}
+- Context: {request.action_context}
+
+Provide a focused analysis (2-3 sentences) about whether this action aligns with the user's trading preferences and current market conditions. Consider the price action, sentiment, and their stated trading style.
+
+Be specific and actionable. This will help them make an informed decision.
+
+Response:"""
+        else:
+            # This is a regular ticker switch analysis
+            analysis_prompt = f"""You are Rezon, analyzing {request.ticker} in the background for the user's chat history.
 
 User's Trading Preferences: {request.trading_preferences}
 
@@ -177,7 +211,7 @@ async def health_check():
 if __name__ == "__main__":
     import uvicorn
     print("🚀 Starting Rezon Chat Server...")
-    print("   Chat endpoint: http://localhost:8000/ask-rezon")
-    print("   Background analysis: http://localhost:8000/background-analysis")
-    print("   Health check: http://localhost:8000/health")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    print("   Chat endpoint: http://localhost:8001/ask-rezon")
+    print("   Background analysis: http://localhost:8001/background-analysis")
+    print("   Health check: http://localhost:8001/health")
+    uvicorn.run(app, host="0.0.0.0", port=8001)
