@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 let config = {
   overlayWsPort: 9320,
-  frameStreamPort: 9310,
+  tradingViewPort: 9312,
 };
 
 const configSubscribers = new Set();
@@ -16,11 +16,6 @@ ipcRenderer.on('overlay:config', (_, payload) => {
       console.error('[preload] config subscriber failed', error);
     }
   });
-});
-
-contextBridge.exposeInMainWorld('frameCapture', {
-  start: () => ipcRenderer.invoke('frame-capture:start'),
-  stop: () => ipcRenderer.invoke('frame-capture:stop'),
 });
 
 contextBridge.exposeInMainWorld('overlayWindow', {
@@ -42,4 +37,8 @@ contextBridge.exposeInMainWorld('hackKnightConfig', {
       configSubscribers.delete(callback);
     };
   },
+});
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  sendTradingViewEvent: (event) => ipcRenderer.send('tradingview:event', event),
 });

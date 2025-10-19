@@ -159,10 +159,38 @@ const initFrameCaptureSkeleton = async () => {
 	}
 };
 
+const setupClickThrough = () => {
+	// Track if mouse is over any interactive element
+	const interactiveElements = [elements.orb, elements.panel];
+	
+	interactiveElements.forEach(element => {
+		element.addEventListener('mouseenter', () => {
+			// Disable click-through when hovering interactive elements
+			if (window.overlayWindow?.setIgnoreMouse) {
+				window.overlayWindow.setIgnoreMouse(false);
+			}
+		});
+		
+		element.addEventListener('mouseleave', () => {
+			// Enable click-through when leaving interactive elements
+			if (window.overlayWindow?.setIgnoreMouse) {
+				window.overlayWindow.setIgnoreMouse(true);
+			}
+		});
+	});
+	
+	// Start with click-through enabled (transparent areas should be clickable through)
+	if (window.overlayWindow?.setIgnoreMouse) {
+		window.overlayWindow.setIgnoreMouse(true);
+	}
+};
+
 const init = () => {
 	elements.orb.addEventListener('click', togglePanel);
 	elements.expandBtn.addEventListener('click', toggleExpand);
 	elements.questionForm.addEventListener('submit', handleQuestionSubmit);
+	
+	setupClickThrough();
 
 	let socketInitialized = false;
 	const subscribeToConfig = () => {
