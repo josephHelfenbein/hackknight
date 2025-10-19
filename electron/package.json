@@ -8,6 +8,7 @@
     "start": "electron ."
   },
   "dependencies": {
+    "chrome-remote-interface": "^0.33.2",
     "ws": "^8.17.0"
   },
   "devDependencies": {

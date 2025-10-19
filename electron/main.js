@@ -1,16 +1,22 @@
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
+const ChromeCDPConnector = require('./chromeCDP');
 
-const FRAME_STREAM_PORT = Number(process.env.FRAME_STREAM_PORT || 9310);
+// we need to connect to this websocket to receive TradingView events
+const TRADINGVIEW_PORT = Number(process.env.TRADINGVIEW_PORT || 9312);
+
+// this websocket is for getting backend data to display in the UI
 const OVERLAY_WS_PORT = Number(process.env.OVERLAY_WS_PORT || 9320);
-const FRAME_FPS = 5;
+
+// Chrome debugging port (user must start Chrome with --remote-debugging-port=9222)
+const CHROME_DEBUG_PORT = Number(process.env.CHROME_DEBUG_PORT || 9222);
 
 let overlayWindow;
-const frameClients = new Set();
 const overlayClients = new Set();
-let frameTicker = null;
 let overlayPulseInterval = null;
+
+const chromeCDP = new ChromeCDPConnector();
 
 const broadcast = (clients, payload) => {
 	const message = typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -20,12 +26,6 @@ const broadcast = (clients, payload) => {
 		}
 	});
 };
-
-const makeStubFrame = () => ({
-	kind: 'frame_stub',
-	timestamp: Date.now(),
-	note: 'Replace with real frame buffer',
-});
 
 const makeStubOverlayCommand = () => ({
 	short_advice: 'Monitoring initial price action.',
@@ -43,28 +43,6 @@ const makeStubOverlayCommand = () => ({
 	},
 	events: [],
 });
-
-const startFrameTicker = () => {
-	if (frameTicker) {
-		return;
-	}
-
-	frameTicker = setInterval(() => {
-		broadcast(frameClients, {
-			type: 'frame',
-			frame: makeStubFrame(),
-		});
-	}, Math.round(1000 / FRAME_FPS));
-};
-
-const stopFrameTicker = () => {
-	if (!frameTicker) {
-		return;
-	}
-
-	clearInterval(frameTicker);
-	frameTicker = null;
-};
 
 const startOverlayPulse = () => {
 	if (overlayPulseInterval) {
@@ -90,25 +68,32 @@ const stopOverlayPulse = () => {
 };
 
 const startWebSocketEndpoints = () => {
-	const frameServer = new WebSocketServer({ port: FRAME_STREAM_PORT, path: '/frames' });
-	frameServer.on('connection', (socket) => {
-		frameClients.add(socket);
-		socket.send(
-			JSON.stringify({
-				type: 'hello',
-				message: 'Frame stream connected (stub).',
-			}),
-		);
+	const tradingViewServer = new WebSocketServer({ port: TRADINGVIEW_PORT, path: '/tradingview' });
+	tradingViewServer.on('connection', (socket) => {
+		console.log('[WS] TradingView client connected');
+		
+		// Add client to CDP connector for event relay
+		chromeCDP.addClient(socket);
+		
+		// Send hello message
+		socket.send(JSON.stringify({
+			type: 'hello',
+			message: 'Connected to TradingView event stream (CDP relay)',
+			timestamp: Date.now()
+		}));
 
 		socket.on('close', () => {
-			frameClients.delete(socket);
+			console.log('[WS] TradingView client disconnected');
+			chromeCDP.removeClient(socket);
 		});
 
-		socket.on('error', () => {
-			frameClients.delete(socket);
+		socket.on('error', (error) => {
+			console.error('[WS] TradingView stream error:', error);
+			chromeCDP.removeClient(socket);
 		});
 	});
 
+	// Overlay command server
 	const overlayServer = new WebSocketServer({ port: OVERLAY_WS_PORT, path: '/overlay' });
 	overlayServer.on('connection', (socket) => {
 		overlayClients.add(socket);
@@ -194,17 +179,66 @@ const createOverlayWindow = () => {
 	});
 };
 
-const setupFrameCaptureSkeleton = () => {
-	ipcMain.handle('frame-capture:start', async () => {
-		startFrameTicker();
-		return { ok: true, port: FRAME_STREAM_PORT };
-	});
+// Connect to Chrome via CDP and inject monitoring script
+const connectToChrome = async (retryCount = 0, maxRetries = 3) => {
+	console.log('\n🔍 Looking for Chrome with remote debugging enabled...');
+	console.log(`   Port: ${CHROME_DEBUG_PORT}`);
+	console.log(`   Attempt: ${retryCount + 1}/${maxRetries + 1}`);
+	
+	// Check if Chrome is available
+	const isAvailable = await ChromeCDPConnector.checkChromeDebugger(CHROME_DEBUG_PORT);
+	
+	if (!isAvailable) {
+		if (retryCount < maxRetries) {
+			console.log(`\n⏳ Chrome not ready yet, retrying in 2 seconds...`);
+			await new Promise(resolve => setTimeout(resolve, 2000));
+			return connectToChrome(retryCount + 1, maxRetries);
+		}
+		
+		console.error('\n❌ Chrome debugging not available after multiple attempts!');
+		console.error('\n📝 To enable Chrome remote debugging:');
+		console.error('   1. Close ALL Chrome windows');
+		console.error('   2. Run: ./launch_chrome.sh');
+		console.error('   3. Restart this app\n');
+		console.error('⚠️  The app will continue running (overlay only), but TradingView monitoring is disabled.\n');
+		return false;
+	}
 
-	ipcMain.handle('frame-capture:stop', async () => {
-		stopFrameTicker();
-		return { ok: true };
-	});
+	// List available targets for debugging
+	console.log('');
+	await ChromeCDPConnector.listTargets(CHROME_DEBUG_PORT);
 
+	try {
+		// Connect to Chrome
+		const connected = await chromeCDP.connect(CHROME_DEBUG_PORT);
+		if (!connected) {
+			console.error('❌ Failed to connect to Chrome CDP');
+			return false;
+		}
+
+		// Wait a moment for page to be ready
+		await new Promise(resolve => setTimeout(resolve, 1000));
+
+		// Inject monitoring script
+		console.log('\n💉 Injecting TradingView monitoring script...');
+		const injected = await chromeCDP.injectMonitorScript();
+		
+		if (injected) {
+			console.log('✅ Chrome CDP connected and monitoring active!');
+			console.log(`📊 TradingView events → ws://localhost:${TRADINGVIEW_PORT}/tradingview\n`);
+			return true;
+		} else {
+			console.error('❌ Failed to inject monitoring script');
+			return false;
+		}
+	} catch (error) {
+		console.error('❌ Chrome CDP error:', error.message);
+		return false;
+	}
+};
+
+const setupIpcHandlers = () => {
+	// Overlay window controls
 	ipcMain.handle('overlay:toggle-fullscreen', async (_, isFullscreen) => {
 		if (!overlayWindow) {
 			return { ok: false };
@@ -231,9 +265,34 @@ const setupFrameCaptureSkeleton = () => {
 
 		return { ok: true };
 	});
+
+	ipcMain.on('overlay:set-ignore-mouse', (_, ignore) => {
+		if (overlayWindow) {
+			overlayWindow.setIgnoreMouseEvents(ignore, { forward: true });
+		}
+	});
+
+	// Chrome CDP handlers
+	ipcMain.handle('chrome:connect', async () => {
+		return await connectToChrome();
+	});
+
+	ipcMain.handle('chrome:get-state', async () => {
+		try {
+			return await chromeCDP.getStateSnapshot();
+		} catch (error) {
+			console.error('[IPC] Failed to get Chrome state:', error);
+			return null;
+		}
+	});
+
+	ipcMain.handle('chrome:disconnect', async () => {
+		await chromeCDP.disconnect();
+		return { ok: true };
+	});
 };
 
-const setupOverlayLifecycle = () => {
+const setupAppLifecycle = () => {
 	app.on('browser-window-created', (_, window) => {
 		window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 	});
@@ -244,19 +303,24 @@ const setupOverlayLifecycle = () => {
 		}
 	});
 
-	app.on('before-quit', () => {
-		stopFrameTicker();
+	app.on('before-quit', async () => {
+		await chromeCDP.disconnect();
 		stopOverlayPulse();
 	});
 
 	app.on('window-all-closed', () => {
-		// Keep background services running for future capture/event loops.
+		// Keep background services running
 	});
 };
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
 	startWebSocketEndpoints();
-	setupFrameCaptureSkeleton();
+	setupIpcHandlers();
 	createOverlayWindow();
-	setupOverlayLifecycle();
+	setupAppLifecycle();
+	
+	// Try to connect to Chrome after a short delay
+	setTimeout(async () => {
+		await connectToChrome();
+	}, 2000);
 });
