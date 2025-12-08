@@ -8,6 +8,7 @@ import asyncio
 import json
 import sys
 import os
+import time
 import aiohttp
 from dotenv import load_dotenv
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,9 +30,18 @@ ELEVENLABS_USE_SPEAKER_BOOST = os.getenv('ELEVENLABS_USE_SPEAKER_BOOST', 'true')
 
 app = FastAPI()
 
+# CRITICAL: Trading action memory for context
+trading_memory = []
+MAX_MEMORY_ITEMS = 50  # Keep last 50 trading actions
+
 class ChatMessage(BaseModel):
     sender: str
     content: str
+    timestamp: int
+
+class TradingMemoryRequest(BaseModel):
+    action: str
+    ticker: str
     timestamp: int
 
 class AskRezonRequest(BaseModel):
@@ -117,9 +127,51 @@ Respond in plain text (not JSON) with a helpful answer:"""
         print(f"Ask Rezon Error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/add-trading-memory")
+async def add_trading_memory(request: TradingMemoryRequest):
+    """Add trading action to memory for context in future LLM calls"""
+    global trading_memory
+    
+    try:
+        # Create memory entry
+        memory_entry = {
+            "action": request.action,
+            "ticker": request.ticker,
+            "timestamp": request.timestamp
+        }
+        
+        # Add to memory
+        trading_memory.append(memory_entry)
+        
+        # Keep only last MAX_MEMORY_ITEMS
+        if len(trading_memory) > MAX_MEMORY_ITEMS:
+            trading_memory = trading_memory[-MAX_MEMORY_ITEMS:]
+        
+        print(f"📝 Added to trading memory: {request.action} for {request.ticker}")
+        print(f"   Memory size: {len(trading_memory)} items")
+        
+        return {
+            "success": True,
+            "memory_size": len(trading_memory),
+            "timestamp": request.timestamp
+        }
+        
+    except Exception as e:
+        print(f"Trading Memory Error: {e}")
+        return {"success": False, "error": str(e)}
+
+@app.get("/get-trading-memory")
+async def get_trading_memory():
+    """Get current trading memory for debugging"""
+    return {
+        "memory": trading_memory,
+        "size": len(trading_memory),
+        "timestamp": int(time.time() * 1000)
+    }
+
 @app.post("/background-analysis")
 async def background_analysis(request: BackgroundAnalysisRequest):
-    """Generate background LLM analysis for ticker switches"""
+    """Generate background LLM analysis for ticker switches with trading memory context"""
     try:
         # Skip if no LLM available
         if llm is None:
@@ -138,6 +190,15 @@ async def background_analysis(request: BackgroundAnalysisRequest):
             signal = sentiment.get('trading_signal', 'neutral')
             sentiment_info = f"News sentiment: {signal}"
         
+        # CRITICAL: Include trading memory context
+        memory_context = ""
+        if trading_memory:
+            recent_memory = trading_memory[-10:]  # Last 10 actions
+            memory_lines = []
+            for mem in recent_memory:
+                memory_lines.append(f"- {mem['action']} ({mem['ticker']})")
+            memory_context = f"\nRecent Trading Actions:\n" + "\n".join(memory_lines)
+        
         # Create background analysis prompt - handle buy/sell context
         if request.action_context:
             # This is a buy/sell button hover analysis
@@ -149,9 +210,9 @@ Current Data:
 - Ticker: {request.ticker}
 - {market_info}
 - {sentiment_info}
-- Context: {request.action_context}
+- Context: {request.action_context}{memory_context}
 
-Provide a focused analysis (2-3 sentences) about whether this action aligns with the user's trading preferences and current market conditions. Consider the price action, sentiment, and their stated trading style.
+Provide a focused analysis (2-3 sentences) about whether this action aligns with the user's trading preferences and current market conditions. Consider the price action, sentiment, their stated trading style, and their recent trading behavior.
 
 Be specific and actionable. This will help them make an informed decision.
 
@@ -165,9 +226,9 @@ User's Trading Preferences: {request.trading_preferences}
 Current Data:
 - Ticker: {request.ticker}
 - {market_info}
-- {sentiment_info}
+- {sentiment_info}{memory_context}
 
-Provide a brief (1-2 sentences) background analysis of this ticker that would be useful for the user's chat history. Focus on what's notable about the current price action, sentiment, or how it relates to their trading preferences.
+Provide a brief (1-2 sentences) background analysis of this ticker that would be useful for the user's chat history. Focus on what's notable about the current price action, sentiment, how it relates to their trading preferences, and their recent trading behavior.
 
 Keep it concise and informative. This will be added to their chat history automatically.
 

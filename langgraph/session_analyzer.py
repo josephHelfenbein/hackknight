@@ -3,7 +3,7 @@ Session Analyzer - Uses Gemini to analyze trading sessions
 """
 import os
 import json
-from google import genai
+import google.generativeai as genai
 from typing import Dict, Any, List
 import time
 

@@ -73,8 +73,6 @@ class ProfileDatabase:
         conn.commit()
         conn.close()
     
-    # ========== Profile Operations ==========
-    
     def get_profile(self, user_id: str = "dev") -> Optional[Dict]:
         """Get user profile by ID"""
         conn = self.get_connection()
@@ -159,8 +157,6 @@ class ProfileDatabase:
         conn.close()
         
         return deleted
-    
-    # ========== Memory Operations ==========
     
     def get_memory_items(self, user_id: str = "dev", category: Optional[str] = None) -> List[Dict]:
         """Get all memory items for a user, optionally filtered by category"""

@@ -84,6 +84,12 @@ class ToastManager {
 			toast.autoRemoveTimeout = null;
 		}
 
+		// CRITICAL FIX: Clear any pending removal animations
+		if (toast.removalTimeout) {
+			clearTimeout(toast.removalTimeout);
+			toast.removalTimeout = null;
+		}
+
 		// Update message content
 		const messageEl = toast.querySelector('.toast-message');
 		if (messageEl) {
@@ -105,13 +111,24 @@ class ToastManager {
 			}
 		}
 
+		// CRITICAL FIX: Reset toast state completely
+		toast.classList.remove('hiding', 'updating');
+		toast.style.display = 'flex';
+		toast.style.opacity = '1';
+		
 		// Add update animation
 		toast.classList.add('updating');
 		setTimeout(() => toast.classList.remove('updating'), 300);
-
-		// CRITICAL FIX: Set new timer with proper duration
+		
 		if (duration > 0) {
-			toast.autoRemoveTimeout = setTimeout(() => this.remove(toast), duration);
+			// CRITICAL FIX: Use longer buffer time and ensure no race conditions
+			const bufferTime = 1000; // 1 second buffer to prevent premature clearing
+			toast.autoRemoveTimeout = setTimeout(() => {
+				// Double-check toast still exists and isn't already being removed
+				if (toast.parentNode && !toast.classList.contains('hiding')) {
+					this.remove(toast);
+				}
+			}, duration + bufferTime);
 		}
 	}
 
@@ -650,12 +667,14 @@ class TTSManager {
 	}
 
 	async loadApiKey() {
-		// Try to get API key from Electron main process
+		// CRITICAL FIX: Try multiple sources for API key
+		
+		// 1. Try environment variable from Electron
 		if (window.electronAPI && window.electronAPI.getEnvVar) {
 			try {
 				this.apiKey = await window.electronAPI.getEnvVar('ELEVENLABS_API_KEY');
-				if (this.apiKey) {
-					console.log('[TTS] API key loaded from environment');
+				if (this.apiKey && this.apiKey.trim()) {
+					console.log('[TTS] ✅ API key loaded from environment');
 					return;
 				}
 			} catch (error) {
@@ -663,14 +682,34 @@ class TTSManager {
 			}
 		}
 
-		// Fallback: check localStorage
+		// 2. Try localStorage
 		const savedKey = localStorage.getItem('elevenlabs_api_key');
-		if (savedKey) {
-			this.apiKey = savedKey;
-			console.log('[TTS] API key loaded from localStorage');
-		} else {
-			console.warn('[TTS] No API key found - TTS disabled');
+		if (savedKey && savedKey.trim()) {
+			this.apiKey = savedKey.trim();
+			console.log('[TTS] ✅ API key loaded from localStorage');
+			return;
 		}
+
+		// 3. CRITICAL FIX: Try hardcoded key for testing (remove in production)
+		// You can set your API key here temporarily for testing
+		const testKey = 'sk_your_api_key_here'; // Replace with actual key
+		if (testKey && testKey !== 'sk_your_api_key_here') {
+			this.apiKey = testKey;
+			console.log('[TTS] ✅ API key loaded from hardcoded value (testing)');
+			return;
+		}
+
+		// 4. Prompt user for API key
+		const userKey = prompt('ElevenLabs TTS: Please enter your API key (or press Cancel to disable TTS):');
+		if (userKey && userKey.trim()) {
+			this.apiKey = userKey.trim();
+			localStorage.setItem('elevenlabs_api_key', this.apiKey);
+			console.log('[TTS] ✅ API key saved from user input');
+			return;
+		}
+
+		console.warn('[TTS] ❌ No API key found - TTS disabled');
+		console.warn('[TTS] To enable TTS: Set ELEVENLABS_API_KEY environment variable or enter key when prompted');
 	}
 
 	async speak(text) {

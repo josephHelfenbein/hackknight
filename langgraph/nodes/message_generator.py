@@ -310,12 +310,9 @@ def generate_new_chart_message(state: Dict[str, Any]) -> Dict[str, Any]:
     return {**state, "message_content": message}
 
 def generate_trading_button_message(state: Dict[str, Any]) -> Dict[str, Any]:
-    """Generate smart buy/sell button guidance with personalized trading strategy"""
+    """Generate smart buy/sell button guidance - DELEGATE TO INTEGRATION BRIDGE FOR LLM ANALYSIS"""
     context_type = state.get("context_classification", "")
-    applicable_rules = state.get("applicable_rules", [])
-    tool_results = state.get("tool_results", {})
     dom = state.get("dom_context", {})
-    user_prefs = state.get("user_preferences", {})
     
     ticker = dom.get("ticker", "")
     
@@ -332,206 +329,21 @@ def generate_trading_button_message(state: Dict[str, Any]) -> Dict[str, Any]:
             }
         }
     
-    # Get market data and news if available
-    market_data = tool_results.get("market_data", {})
-    sentiment_data = tool_results.get("sentiment", {})
-    news_data = tool_results.get("web_search", {})
+    # CRITICAL FIX: Don't generate hardcoded templates here!
+    # The integration bridge will handle buy/sell hovers with FULL LLM analysis
+    # This function should only provide a minimal fallback message
     
-    # Prefer market data for accurate price and change_pct
-    price = market_data.get("last", dom.get("price", 0))
-    change_pct = market_data.get("change_pct", dom.get("change_pct", 0))
+    action = "sell" if context_type == "sell_button_hover" else "buy"
+    price = dom.get("price", 0)
     
-    # Extract news sentiment if available
-    news_sentiment = "neutral"
-    news_score = 0
-    if news_data and "sentiment" in news_data:
-        news_score = news_data.get("sentiment", 0)
-        if news_score > 0.3:
-            news_sentiment = "bullish"
-        elif news_score < -0.3:
-            news_sentiment = "bearish"
-    
-    # Get user's trading strategy and rules
-    trading_strategy = user_prefs.get("trading_strategy", "")
-    personal_rules = user_prefs.get("personal_rules", "")
-    common_mistakes = user_prefs.get("common_mistakes", "")
-    
-    # SELL BUTTON HOVER - Smart template guidance with news sentiment
-    if context_type == "sell_button_hover":
-        
-        # Major drop - immediate guidance
-        if change_pct < -5:
-            if news_sentiment == "bearish":
-                message = {
-                    "short_advice": f"🔴 {ticker} down {abs(change_pct):.1f}% with bad news - cut losses now",
-                    "message_type": "guidance",
-                    "confidence": 0.95,
-                    "show_overlay": True,
-                    "display_duration": 4
-                }
-            else:
-                message = {
-                    "short_advice": f"📉 {ticker} down {abs(change_pct):.1f}% - check your stop loss level",
-                    "message_type": "guidance",
-                    "confidence": 0.9,
-                    "show_overlay": True,
-                    "display_duration": 4
-                }
-        
-        # Good profit - suggest taking gains
-        elif change_pct > 5:
-            if news_sentiment == "bearish":
-                message = {
-                    "short_advice": f"⚠️ {ticker} up {change_pct:.1f}% but news turning negative - take profits",
-                    "message_type": "guidance",
-                    "confidence": 0.9,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"📈 {ticker} up {change_pct:.1f}% - good time to take profits?",
-                    "message_type": "guidance",
-                    "confidence": 0.8,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-        
-        # Small loss - hold or cut?
-        elif -3 < change_pct < -1:
-            if news_sentiment == "bullish":
-                message = {
-                    "short_advice": f"{ticker} down {abs(change_pct):.1f}% but news positive - hold for recovery",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"{ticker} down {abs(change_pct):.1f}% - small dip or bigger drop?",
-                    "message_type": "guidance",
-                    "confidence": 0.6,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-        
-        # No significant movement - still provide guidance
-        else:
-            if news_sentiment == "bearish":
-                message = {
-                    "short_advice": f"⚠️ {ticker} at ${price:.2f} - negative news, consider exit",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"💭 {ticker} at ${price:.2f} - consider your exit strategy",
-                    "message_type": "guidance",
-                    "confidence": 0.5,
-                    "show_overlay": True,
-                    "display_duration": 2
-                }
-    
-    # BUY BUTTON HOVER - Smart template guidance with news sentiment
-    elif context_type == "buy_button_hover":
-        
-        # Major drop - potential opportunity
-        if change_pct < -5:
-            if news_sentiment == "bullish":
-                message = {
-                    "short_advice": f"📉 {ticker} down {abs(change_pct):.1f}% but news is positive - dip opportunity?",
-                    "message_type": "guidance",
-                    "confidence": 0.8,
-                    "show_overlay": True,
-                    "display_duration": 4
-                }
-            elif news_sentiment == "bearish":
-                message = {
-                    "short_advice": f"⚠️ {ticker} down {abs(change_pct):.1f}% with negative news - falling knife risk",
-                    "message_type": "guidance",
-                    "confidence": 0.9,
-                    "show_overlay": True,
-                    "display_duration": 4
-                }
-            else:
-                message = {
-                    "short_advice": f"📉 {ticker} down {abs(change_pct):.1f}% - dip buying opportunity or falling knife?",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 4
-                }
-        
-        # Strong uptrend - momentum or FOMO?
-        elif change_pct > 5:
-            if news_sentiment == "bullish":
-                message = {
-                    "short_advice": f"🚀 {ticker} up {change_pct:.1f}% with positive news - strong momentum!",
-                    "message_type": "guidance",
-                    "confidence": 0.8,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"⚠️ {ticker} up {change_pct:.1f}% - momentum play or chasing?",
-                    "message_type": "guidance",
-                    "confidence": 0.6,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-        
-        # Moderate gain - good entry?
-        elif 2 < change_pct < 5:
-            if news_sentiment == "bullish":
-                message = {
-                    "short_advice": f"📈 {ticker} up {change_pct:.1f}% with good news - trend confirmed",
-                    "message_type": "guidance",
-                    "confidence": 0.8,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"📈 {ticker} up {change_pct:.1f}% - confirm trend before buying",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-        
-        # Small movement or no change - use news sentiment
-        else:
-            if news_sentiment == "bullish" and news_score > 0.5:
-                message = {
-                    "short_advice": f"💡 {ticker} at ${price:.2f} - positive news sentiment, good entry",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            elif news_sentiment == "bearish":
-                message = {
-                    "short_advice": f"⚠️ {ticker} at ${price:.2f} - negative news, wait for better entry",
-                    "message_type": "guidance",
-                    "confidence": 0.7,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-            else:
-                message = {
-                    "short_advice": f"💡 {ticker} at ${price:.2f} - check fundamentals before buying",
-                    "message_type": "guidance",
-                    "confidence": 0.6,
-                    "show_overlay": True,
-                    "display_duration": 3
-                }
-    
-    else:
-        message = {"show_overlay": False}
+    # Minimal message - the integration bridge will override with LLM analysis
+    message = {
+        "short_advice": f"💭 {action.upper()} {ticker} at ${price:.2f} - analyzing...",
+        "message_type": "guidance",
+        "confidence": 0.3,
+        "show_overlay": True,
+        "display_duration": 1  # Short duration - will be replaced by LLM analysis
+    }
     
     return {**state, "message_content": message}
 

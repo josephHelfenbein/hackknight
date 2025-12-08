@@ -45,38 +45,72 @@ def updatePreferences(preferences: Dict[str, Any]):
 def handleEvent(event: Dict[str, Any]):
     """Handle event from Joe's middleware (sync wrapper)"""
     
-    # CRITICAL FIX: More aggressive filtering to stop DOM spam
+    # CRITICAL FIX: Less aggressive filtering - focus on buy/sell detection
     trading_data = event.get('trading_data', {})
     interactions = event.get('interactions', [])
     
-    # Skip if no trading data and no interactions
+    # Skip if completely empty
     if not trading_data and not interactions:
         return {'success': True, 'skipped': True, 'reason': 'empty_event'}
     
-    # FILTER: Skip events with only "show: false" or empty interactions
+    # PRIORITY 1: Buy/sell button hovers - NEVER filter these out
+    has_buysell_hover = False
     if interactions:
-        meaningful_interactions = [i for i in interactions if i.get('hovering') or i.get('clicked') or i.get('hover_ms', 0) > 500]
-        if not meaningful_interactions and not trading_data:
-            return {'success': True, 'skipped': True, 'reason': 'no_meaningful_interactions'}
+        for interaction in interactions:
+            target = interaction.get('target', '')
+            hovering = interaction.get('hovering', False)
+            
+            # CRITICAL: Exact match for Joe's schema values
+            if hovering and target in ['buy_button', 'sell_button']:
+                has_buysell_hover = True
+                print(f"🔥 CRITICAL: {target} hover detected - MUST process!")
+                break
     
-    # CRITICAL FIX: Skip if only DOM state changes with no user interaction
-    if trading_data and not interactions:
-        # Only process if there's a ticker change or significant price change
-        current_ticker = trading_data.get('ticker')
-        current_price = trading_data.get('price', 0)
-        
-        # Skip if just DOM updates without user interaction
-        if not current_ticker or current_price == 0:
-            return {'success': True, 'skipped': True, 'reason': 'dom_state_only'}
+    # PRIORITY 2: Ticker changes - allow these through
+    has_ticker_change = False
+    current_ticker = None
+    if trading_data:
+        ticker_data = trading_data.get('ticker', {})
+        if ticker_data and ticker_data.get('symbol'):
+            current_ticker = ticker_data.get('symbol')
+            has_ticker_change = True
+    
+    # PRIORITY 3: Other meaningful interactions (clicks, long hovers)
+    has_meaningful_interaction = False
+    if interactions:
+        for interaction in interactions:
+            clicked = interaction.get('clicked', False)
+            hover_ms = interaction.get('hover_ms', 0)
+            
+            if clicked or hover_ms > 2000:  # Clicks or 2+ second hovers
+                has_meaningful_interaction = True
+                break
+    
+    # CRITICAL FIX: Process if ANY of these conditions are met
+    should_process = has_buysell_hover or has_ticker_change or has_meaningful_interaction
+    
+    if not should_process:
+        # Only skip if truly nothing meaningful
+        return {'success': True, 'skipped': True, 'reason': 'no_meaningful_content'}
     
     print(f"\n📥 Event from Joe's middleware:")
     print(f"   Type: {event.get('event_type')}")
     print(f"   Timestamp: {event.get('timestamp')}")
+    print(f"   Has trading_data: {bool(trading_data)}")
+    print(f"   Has interactions: {bool(interactions)}")
+    print(f"   Has ticker change: {has_ticker_change}")
+    print(f"   Has buy/sell hover: {has_buysell_hover}")
     
-    # Show interactions
+    # Show interactions in detail
     for interaction in interactions:
-        print(f"   - {interaction.get('target')}: hover={interaction.get('hover_ms')}ms, "
-              f"clicked={interaction.get('clicked')}, hovering={interaction.get('hovering')}")
+        target = interaction.get('target')
+        hovering = interaction.get('hovering')
+        print(f"   - {target}: hover={interaction.get('hover_ms')}ms, "
+              f"clicked={interaction.get('clicked')}, hovering={hovering}")
+        
+        # CRITICAL DEBUG: Show buy/sell detection
+        if target in ['buy_button', 'sell_button'] and hovering:
+            print(f"   🔥 DETECTED {target} HOVER - This should trigger LLM!")
     
     # Track event
     session_events.append(event)
@@ -167,47 +201,64 @@ async def _process_event_async(context: Dict[str, Any]):
         if message.get('message_type') in ['rule_violation']:
             print(f"✅ Critical message - always send")
         
-        # Send to Electron overlay (show default message first)
-        await send_to_overlay(message)
-        
-        # CRITICAL FIX: Enhanced ticker switching flow - USE FULL LLM TEXT
-        if current_ticker and message.get('message_type') == 'info':
-            # Step 1: Default message is already shown above
-            # Step 2: Get FULL LLM analysis from chat server (not truncated)
-            full_analysis = await get_full_ticker_analysis(current_ticker, context)
-            
-            # Step 3: Show FULL LLM analysis in modal if we got one
-            if full_analysis:
-                await send_to_overlay({
-                    'message_type': 'custom_analysis',
-                    'short_advice': f"🧠 {current_ticker}: {full_analysis}",
-                    'show_overlay': True,
-                    'confidence': 0.9
-                })
-            
-            # Also trigger background analysis for chat history (same full analysis)
-            await trigger_background_analysis(current_ticker, context, full_analysis)
-        
-        # CRITICAL FIX: Check for buy/sell hovers FIRST, regardless of message type or ticker switching
+        # CRITICAL FIX: Check for buy/sell interactions FIRST - both hovers AND clicks
         interactions = context.get('interactions', [])
         buy_sell_hover = None
+        buy_sell_click = None
         
         for interaction in interactions:
-            target = interaction.get('target', '').lower()
-            if interaction.get('hovering') and ('buy' in target or 'sell' in target):
-                buy_sell_hover = 'buy' if 'buy' in target else 'sell'
-                break
+            target = interaction.get('target', '')
+            hovering = interaction.get('hovering', False)
+            clicked = interaction.get('clicked', False)
+            
+            # CRITICAL FIX: Match exact Joe's schema values: "buy_button", "sell_button"
+            if target in ['buy_button', 'sell_button']:
+                action = 'buy' if target == 'buy_button' else 'sell'
+                
+                # Check for clicks first (actual trades)
+                if clicked:
+                    buy_sell_click = action
+                    print(f"🚨 ACTUAL TRADE: {target} CLICKED!")
+                    break
+                # Then check for hovers (thinking about trades)
+                elif hovering:
+                    buy_sell_hover = action
         
-        # Handle buy/sell hover IMMEDIATELY if detected
-        if buy_sell_hover and current_ticker:
+        # CRITICAL: Handle actual buy/sell clicks FIRST (highest priority)
+        if buy_sell_click and current_ticker:
+            print(f"🚨 CRITICAL: Actual {buy_sell_click} trade executed for {current_ticker}!")
+            
+            # Add to trading memory - actual trade executed
+            await add_to_trading_memory(f"executed {buy_sell_click} trade", current_ticker)
+            
+            # Show immediate confirmation message
+            action_emoji = "💰" if buy_sell_click == 'buy' else "🛑"
+            price = context.get('dom_context', {}).get('price', 0)
+            
+            await send_to_overlay({
+                'message_type': 'trade_executed',
+                'short_advice': f"{action_emoji} TRADE EXECUTED: {buy_sell_click.upper()} {current_ticker} at ${price:.2f}",
+                'show_overlay': True,
+                'confidence': 1.0
+            })
+            
+            print(f"✅ Trade execution logged for {current_ticker}")
+            return {'success': True, 'message': message}
+        
+        # Handle buy/sell hover if detected (and no click)
+        elif buy_sell_hover and current_ticker:
             print(f"💰 PRIORITY: Detected {buy_sell_hover} button hover for {current_ticker}")
             
-            # Step 1: Get FULL LLM analysis for buy/sell action FIRST
+            # CRITICAL: Add to trading memory FIRST
+            await add_to_trading_memory(f"was thinking about {buy_sell_hover}ing", current_ticker)
+            
+            # CRITICAL FIX: Try to get LLM analysis, but show SOMETHING even if it fails
             full_analysis = await get_full_buysell_analysis(current_ticker, buy_sell_hover, context)
             
-            # Step 2: Show FULL LLM analysis in modal if we got one
+            action_emoji = "💰" if buy_sell_hover == 'buy' else "🛑"
+            
             if full_analysis:
-                action_emoji = "💰" if buy_sell_hover == 'buy' else "🛑"
+                # Step 1: Show FULL LLM analysis in modal
                 await send_to_overlay({
                     'message_type': 'buysell_analysis',
                     'short_advice': f"{action_emoji} {buy_sell_hover.upper()} {current_ticker}: {full_analysis}",
@@ -215,16 +266,47 @@ async def _process_event_async(context: Dict[str, Any]):
                     'confidence': 0.9
                 })
                 
-                # Step 3: Also trigger background analysis for chat history
+                # Step 2: Also trigger background analysis for chat history
                 await trigger_background_buysell_analysis(current_ticker, buy_sell_hover, context, full_analysis)
                 
                 print(f"✅ Buy/sell analysis complete for {current_ticker}")
             else:
-                print(f"⚠️  No buy/sell analysis generated for {current_ticker}")
+                # CRITICAL FIX: Show fallback message if LLM analysis fails
+                print(f"⚠️  LLM analysis failed, showing fallback message for {buy_sell_hover} {current_ticker}")
+                
+                # Get basic market data for fallback
+                price = context.get('dom_context', {}).get('price', 0)
+                change_pct = context.get('dom_context', {}).get('change_percent', 0)
+                
+                # Create intelligent fallback based on price action
+                if buy_sell_hover == 'buy':
+                    if change_pct < -3:
+                        fallback_msg = f"📉 {current_ticker} down {abs(change_pct):.1f}% - potential dip buying opportunity?"
+                    elif change_pct > 3:
+                        fallback_msg = f"🚀 {current_ticker} up {change_pct:.1f}% - momentum play or chasing?"
+                    else:
+                        fallback_msg = f"💡 {current_ticker} at ${price:.2f} - check fundamentals before buying"
+                else:  # sell
+                    if change_pct < -3:
+                        fallback_msg = f"📉 {current_ticker} down {abs(change_pct):.1f}% - cut losses or hold for recovery?"
+                    elif change_pct > 3:
+                        fallback_msg = f"📈 {current_ticker} up {change_pct:.1f}% - good time to take profits?"
+                    else:
+                        fallback_msg = f"💭 {current_ticker} at ${price:.2f} - consider your exit strategy"
+                
+                await send_to_overlay({
+                    'message_type': 'buysell_analysis',
+                    'short_advice': f"{action_emoji} {buy_sell_hover.upper()} {current_ticker}: {fallback_msg}",
+                    'show_overlay': True,
+                    'confidence': 0.6
+                })
+                
+                print(f"✅ Fallback buy/sell message sent for {current_ticker}")
             
-            # Continue with normal flow (don't return early) - let ticker switching also happen if needed
+            # Return early - don't do ticker switching analysis for buy/sell hovers
+            return {'success': True, 'message': message}
         
-        # Enhanced ticker switching flow - USE FULL LLM TEXT
+        # CRITICAL FIX: Enhanced ticker switching flow - USE FULL LLM TEXT (only if not buy/sell hover)
         if current_ticker and message.get('message_type') == 'info':
             # Step 1: Show default message first
             await send_to_overlay(message)
@@ -243,6 +325,9 @@ async def _process_event_async(context: Dict[str, Any]):
             
             # Also trigger background analysis for chat history (same full analysis)
             await trigger_background_analysis(current_ticker, context, full_analysis)
+        else:
+            # Send regular message to overlay
+            await send_to_overlay(message)
         
         return {'success': True, 'message': message}
         
@@ -268,7 +353,7 @@ async def ensure_overlay_connection():
                 websockets.connect('ws://localhost:9320/overlay'),
                 timeout=0.5  # 500ms timeout - fail fast if overlay not ready
             )
-            print("🔗 Connected to overlay WebSocket")
+            print("� Connected to overlay WebSocket")
         except asyncio.TimeoutError:
             print(f"❌ Overlay connection timeout (500ms) - overlay may not be running")
             overlay_websocket = None
@@ -522,6 +607,36 @@ async def get_full_buysell_analysis(ticker: str, action: str, context: Dict[str,
     except Exception as e:
         print(f"❌ Full {action} analysis error for {ticker}: {e}")
         return None
+
+async def add_to_trading_memory(action: str, ticker: str):
+    """Add trading action to chat server memory"""
+    try:
+        payload = {
+            'action': action,
+            'ticker': ticker,
+            'timestamp': int(time.time() * 1000)
+        }
+        
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                'http://localhost:8001/add-trading-memory',
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=2)
+            ) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    print(f"📝 Added to trading memory: {action} for {ticker}")
+                    return True
+                else:
+                    print(f"❌ Failed to add to trading memory: HTTP {response.status}")
+                    return False
+                    
+    except asyncio.TimeoutError:
+        print(f"⏰ Trading memory timeout for {action} {ticker}")
+        return False
+    except Exception as e:
+        print(f"❌ Trading memory error: {e}")
+        return False
 
 async def trigger_background_buysell_analysis(ticker: str, action: str, context: Dict[str, Any], full_analysis: str = None):
     """Use the FULL LLM buy/sell analysis for chat history (no additional API call needed)"""

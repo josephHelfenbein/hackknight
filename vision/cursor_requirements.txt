@@ -1,0 +1,10 @@
+# Real-time cursor tracking dependencies
+
+# Option 1: macOS native (fastest - built into macOS)
+# pyobjc-framework-Quartz==10.1  # Already installed on macOS
+
+# Option 2: Cross-platform fallback
+pynput==1.7.6
+
+# Option 3: Alternative (if needed)
+# mouse==0.7.1
